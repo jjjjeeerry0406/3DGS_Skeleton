@@ -6,6 +6,7 @@
 *.glb
 *.npz
 *.mp4
+!docs/video/*.mp4
 *.log
 data_grandma/
 output*/
