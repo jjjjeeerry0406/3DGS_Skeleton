@@ -13,6 +13,18 @@ Unreal 端使用的是 **[UE_PBR_VIEWER](https://github.com/jjjjeeerry0406/UE_PB
 
 本 repo 的 [ue_export/gs_blend_export.py](ue_export/gs_blend_export.py) 是外掛 `Resources/Blender/gs_blend_export.py` 的副本，方便單獨在 Blender 中測試。
 
+## 3DGS＋骨架複合圖（21314）
+
+![3DGS 模型與骨架四視角疊合](docs/img/skeleton_overlay_21314.jpg)
+
+正面、側面、背面、上方四個視角；點為 MIA 預測的關節，線為匯出到 Unreal 的骨頭，22 個關節誤差 ≤ 1.5 cm。由 `ue_check/skel_overlay.py` 產生：
+
+```
+python ue_check/skel_overlay.py <gs_blend_export 輸出資料夾> <out.png> [normed.ply mia_joints.npy mia_joint_names.txt]
+```
+
+對齊前（左腳趾偏約 30 cm）：[docs/img/skeleton_overlay_21314_before.jpg](docs/img/skeleton_overlay_21314_before.jpg)
+
 ## 流程
 
 ```
