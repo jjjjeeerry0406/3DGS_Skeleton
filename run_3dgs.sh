@@ -4,10 +4,13 @@
 #         gs_grandma/<id>_run/summary.json (modeling time + PSNR) and orbit_az*.png for the slide-deck record;
 #         the two .ply files are copied to D:\fbody_3dgs\results_<id>\
 # Usage: ~/fbody_3dgs/run_3dgs.sh <id>      e.g. run_3dgs.sh 21286
+#        other captures: SRC=<jpg dir> NAME=<output name> RING_M=1.17 run_3dgs.sh <id>
+#        (RING_M: metric camera-ring radius; grandma 21285/21314 at 1.38 m give 1.18 / 1.16 m)
 set -eo pipefail
 ID=${1:?usage: run_3dgs.sh <capture id>}
 G=$HOME/fbody_3dgs/gs_grandma
-SRC=/mnt/d/fbody_3dgs/data_grandma/grandma/$ID/Data/jpg
+SRC=${SRC:-/mnt/d/fbody_3dgs/data_grandma/grandma/$ID/Data/jpg}
+NAME=${NAME:-grandma_$ID}
 DATA=$G/$ID                  # COLMAP scene (input/, images/, sparse/0, masks_undist/)
 RUN=$G/${ID}_run             # logs + timings of this run
 OUT=$G/output_fastgs_$ID
@@ -60,9 +63,9 @@ stage masks_wait wait $MPID
 
 # ---- 4. carve the person, make upright, 1.38 m ----
 PLY=$OUT/point_cloud/iteration_30000/point_cloud.ply
-cp $PLY $G/result/grandma_${ID}_scene.ply
+cp $PLY $G/result/${NAME}_scene.ply
 stage carve ~/miniconda3/envs/fastgs/bin/python $G/carve_gs.py --scene $DATA --ply $PLY \
-    --masks $DATA/masks_undist --out $G/result/grandma_${ID}_gs.ply > "$RUN/carve.log" 2>&1
+    --masks $DATA/masks_undist --out $G/result/${NAME}_gs.ply ${RING_M:+--ring_m $RING_M} > "$RUN/carve.log" 2>&1
 cat "$RUN/carve.log"
 
 # ---- 5. PSNR (training views, training resolution) + run summary + turntable renders ----
@@ -70,9 +73,9 @@ cat "$RUN/carve.log"
     --masks $DATA/masks_undist --out "$RUN/psnr" > "$RUN/psnr.log" 2>&1
 cat "$RUN/psnr.log" | grep PSNR
 ~/miniconda3/envs/mia/bin/python $G/summarize_run.py --id $ID --work "$RUN"
-~/miniconda3/envs/fastgs/bin/python $G/render_gs.py --ply $G/result/grandma_${ID}_gs.ply --orbit --out "$RUN/orbit" > /dev/null 2>&1
+~/miniconda3/envs/fastgs/bin/python $G/render_gs.py --ply $G/result/${NAME}_gs.ply --orbit --out "$RUN/orbit" > /dev/null 2>&1
 
 # ---- 6. copies for Windows ----
 mkdir -p "$WIN"
-cp $G/result/grandma_${ID}_gs.ply $G/result/grandma_${ID}_scene.ply "$WIN/"
+cp $G/result/${NAME}_gs.ply $G/result/${NAME}_scene.ply "$WIN/"
 echo "done: $WIN"

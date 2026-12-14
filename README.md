@@ -26,10 +26,40 @@ Unreal 端使用的是 **[UE_PBR_VIEWER](https://github.com/jjjjeeerry0406/UE_PB
 正面、側面、背面、上方四個視角；點為 MIA 預測的關節，線為匯出到 Unreal 的骨頭，22 個關節誤差 ≤ 1.5 cm。由 `ue_check/skel_overlay.py` 產生：
 
 ```
-python ue_check/skel_overlay.py <gs_blend_export 輸出資料夾> <out.png> [normed.ply mia_joints.npy mia_joint_names.txt]
+python ue_check/skel_overlay.py <gs_blend_export 輸出資料夾> <out.png> [joints.glb | normed.ply mia_joints.npy mia_joint_names.txt]
 ```
 
 對齊前（左腳趾偏約 30 cm）：[docs/img/skeleton_overlay_21314_before.jpg](docs/img/skeleton_overlay_21314_before.jpg)
+
+## 更多人物：ashin、child（2026-12-14）
+
+同一套流程（`run_3dgs.sh` → `run_mia.sh --gs` → `gs_blend_export.py`）套用到另外兩組人物：
+
+| 人物 | 建模時間（3DGS SH） | PSNR 平均（人物區域） | 人物高斯數 | 骨架檔生成 | 平均一幀（1/30 秒） |
+|---|---|---|---|---|---|
+| 21314（和服） | 20.7 分 | 31.1 dB（31.7 dB） | 44,690 | 24 秒 | 約 9.4 秒 |
+| ashin（外套＋長褲） | 21.2 分 | 30.9 dB（30.3 dB） | 25,750 | 23 秒 | 約 9.6 秒 |
+| child（洋裝，T-pose） | 21.9 分 | 31.1 dB（33.7 dB） | 8,958 | 36 秒 | 約 10.0 秒 |
+
+平均一幀 ＝（3DGS（SH）建模＋骨架檔生成）÷（跳舞動作 4.5 秒 × 30 幀）。各次紀錄在 `gs_grandma/ashin_run/`、`gs_grandma/child_run/`。
+
+| ashin | child |
+|---|---|
+| ![ashin 3DGS＋骨架](docs/img/skeleton_overlay_ashin.jpg) | ![child 3DGS＋骨架](docs/img/skeleton_overlay_child.jpg) |
+
+非 21314 的資料用環境變數指定照片與名稱，並以相機環半徑（1.17 m）換算實際尺寸：
+
+```
+SRC=/mnt/d/fbody_3dgs/data_ashin/jpg NAME=ashin RING_M=1.17 ./run_3dgs.sh ashin
+```
+
+複合圖可直接用 MIA 的 `joints.glb`（點雲與關節同一個座標系，對齊誤差 0.0 cm）：
+
+```
+OV_TITLE=ashin python ue_check/skel_overlay.py <ue_export 資料夾> <out.png> <joints.glb>
+```
+
+PBR 骨架檔（MatSpray 結果綁骨，保留 albedo/roughness/metallic/法線）：`run_pbr_skel.sh <名稱> <pbr_grandma/<id> 資料夾>`，驗證中。
 
 ## 流程
 

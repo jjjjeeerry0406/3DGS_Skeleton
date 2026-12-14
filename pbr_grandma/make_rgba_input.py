@@ -66,7 +66,7 @@ def fill_small_compact_holes(m, max_area):
 
 
 previews = []
-for e in sorted(extr.values(), key=lambda e: int(os.path.splitext(e.name)[0])):
+for e in sorted(extr.values(), key=lambda e: (int(__import__("re").match(r"\d+", e.name).group()), e.name)):
     c = intr[e.camera_id]
     assert c.model == "OPENCV", c.model
     fx, fy, cx, cy, k1, k2, p1, p2 = c.params

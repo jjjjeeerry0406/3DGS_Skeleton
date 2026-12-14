@@ -10,17 +10,19 @@
 # Usage: [TAG=v2] ~/fbody_3dgs/run_3dgs_pbr.sh <id> [extra generate_3dgs_pbr.py args, e.g. --gs-iters 30000]
 #   TAG: re-model without touching earlier results -- everything goes to <id>_<TAG> (pbr_grandma/<id>_<TAG>/,
 #        MatSpray data/output grandma_<id>_<TAG>, D:\...\grandma_<id>_<TAG>_pbr_sh.ply)
+#   other captures: SRC=<jpg dir> GSNAME=<run_3dgs.sh NAME> PNAME=<output name> run_3dgs_pbr.sh <id>
 set -eo pipefail
 ID=${1:?usage: run_3dgs_pbr.sh <capture id> [generate_3dgs_pbr.py args]}
 shift
 G=$HOME/fbody_3dgs/gs_grandma          # run_3dgs.sh results (read only)
 P=$HOME/fbody_3dgs/pbr_grandma
-SRC=/mnt/d/fbody_3dgs/data_grandma/grandma/$ID/Data/jpg
+SRC=${SRC:-/mnt/d/fbody_3dgs/data_grandma/grandma/$ID/Data/jpg}
+GSNAME=${GSNAME:-grandma_$ID}             # run_3dgs.sh output name
 OUT=$ID${TAG:+_$TAG}                     # output id (= ID unless TAG is set)
 RUN=$P/${OUT}_run
-NAME=grandma_$OUT
+NAME=${PNAME:-grandma_$OUT}
 WIN=/mnt/d/fbody_3dgs/results_$ID
-for f in "$G/$ID/sparse/0" "$G/$ID/masks_undist" "$G/result/grandma_${ID}_scene.ply" "$SRC"; do
+for f in "$G/$ID/sparse/0" "$G/$ID/masks_undist" "$G/result/${GSNAME}_scene.ply" "$SRC"; do
     [ -e "$f" ] || { echo "missing $f -- run ~/fbody_3dgs/run_3dgs.sh $ID first"; exit 1; }
 done
 mkdir -p "$RUN"
@@ -31,7 +33,7 @@ stage() { local s=$(date +%s.%N); "${@:2}"; echo "$1 $(echo "$(date +%s.%N) - $s
 DIST=$(ls -S "$G/$ID"/distorted/sparse/*/images.bin | head -1 | xargs dirname)   # largest COLMAP model
 prep() {
     ~/venv_rembg/bin/python $G/make_masks.py "$SRC" "$P/$OUT/masks_photo" > "$RUN/masks.log" 2>&1
-    ~/miniconda3/envs/fastgs/bin/python $G/carve_gs.py --scene "$G/$ID" --ply "$G/result/grandma_${ID}_scene.ply" \
+    ~/miniconda3/envs/fastgs/bin/python $G/carve_gs.py --scene "$G/$ID" --ply "$G/result/${GSNAME}_scene.ply" \
         --masks "$G/$ID/masks_undist" --out "$P/$OUT/person_colmapframe.ply" --keep_frame > "$RUN/carve.log" 2>&1
     ~/miniconda3/envs/fastgs/bin/python $P/make_rgba_input.py --photos "$SRC" --colmap "$DIST" \
         --person "$P/$OUT/person_colmapframe.ply" --rembg "$P/$OUT/masks_photo" --out "$P/${OUT}_input" --preview "$RUN/rgba_preview.jpg" > "$RUN/rgba.log" 2>&1
@@ -54,5 +56,5 @@ cp "$(dirname "$CK")/eval_render/summary.txt" "$RUN/eval_summary.txt"
 
 # ---- 4. copy the PBR model for Windows ----
 mkdir -p "$WIN"
-cp "$P/$OUT/point_cloud_pbr_sh.ply" "$WIN/grandma_${OUT}_pbr_sh.ply"
-echo "done: $WIN/grandma_${OUT}_pbr_sh.ply"
+cp "$P/$OUT/point_cloud_pbr_sh.ply" "$WIN/${NAME}_pbr_sh.ply"
+echo "done: $WIN/${NAME}_pbr_sh.ply"

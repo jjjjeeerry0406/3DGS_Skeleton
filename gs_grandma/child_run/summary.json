@@ -1,0 +1,51 @@
+{
+ "id": "child",
+ "summarized_at": "2026-12-14T18:45",
+ "note": "",
+ "stages_s": {
+  "copy": 1.4,
+  "colmap": 962.5,
+  "train": 337.3,
+  "masks_wait": 0.0,
+  "carve": 12.2
+ },
+ "total_s": 1313.4,
+ "train_loop_s": 294.7,
+ "images": 72,
+ "registered": 72,
+ "sparse_points": 97529,
+ "reproj_px": 1.14,
+ "scene_gaussians": 344024,
+ "person_gaussians": 8958,
+ "psnr": {
+  "resolution": "1/2 (training)",
+  "views": "all training views (no hold-out)",
+  "mean": 31.08,
+  "min": 27.97,
+  "max": 33.16,
+  "person_mean": 33.7,
+  "person_min": 26.33,
+  "worst": [
+   [
+    "41.jpg",
+    27.97
+   ],
+   [
+    "15.jpg",
+    28.26
+   ],
+   [
+    "61.jpg",
+    28.57
+   ],
+   [
+    "46.jpg",
+    28.65
+   ],
+   [
+    "24.jpg",
+    29.58
+   ]
+  ]
+ }
+}

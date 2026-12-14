@@ -64,7 +64,7 @@ if args.scene:
     extr = read_extrinsics_binary(os.path.join(args.scene, "sparse/0/images.bin"))
     intr = read_intrinsics_binary(os.path.join(args.scene, "sparse/0/cameras.bin"))
     psnrs = {}
-    for e in sorted(extr.values(), key=lambda e: int(e.name[:-4])):
+    for e in sorted(extr.values(), key=lambda e: (int(__import__("re").match(r"\d+", e.name).group()), e.name)):
         if not args.psnr and e.name not in args.names:
             continue
         c = intr[e.camera_id]

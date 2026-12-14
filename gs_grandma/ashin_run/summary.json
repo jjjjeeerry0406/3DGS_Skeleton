@@ -1,0 +1,51 @@
+{
+ "id": "ashin",
+ "summarized_at": "2026-12-14T18:49",
+ "note": "",
+ "stages_s": {
+  "copy": 1.5,
+  "colmap": 847.4,
+  "train": 411.6,
+  "masks_wait": 0.0,
+  "carve": 9.0
+ },
+ "total_s": 1269.5,
+ "train_loop_s": 319.0,
+ "images": 73,
+ "registered": 73,
+ "sparse_points": 83278,
+ "reproj_px": 1.13,
+ "scene_gaussians": 336957,
+ "person_gaussians": 25750,
+ "psnr": {
+  "resolution": "1/2 (training)",
+  "views": "all training views (no hold-out)",
+  "mean": 30.86,
+  "min": 28.42,
+  "max": 34.48,
+  "person_mean": 30.29,
+  "person_min": 23.22,
+  "worst": [
+   [
+    "47.jpg",
+    28.42
+   ],
+   [
+    "50.jpg",
+    28.5
+   ],
+   [
+    "58.jpg",
+    28.55
+   ],
+   [
+    "3.jpg",
+    28.56
+   ],
+   [
+    "26.jpg",
+    28.76
+   ]
+  ]
+ }
+}

@@ -175,7 +175,11 @@ def find_source_ply(blend_dir, rest):
             continue
         if len(d) != len(rest) or "f_rest_0" not in d.dtype.names:
             continue
-        if np.allclose(d["f_dc_0"], rest["f_dc_0"], atol=1e-4) and np.allclose(d["opacity"], rest["opacity"], atol=1e-3):
+        # MIA round-trips opacity through a sigmoid in float32 (very opaque splats come back as large
+        # values or inf): compare in sigmoid space
+        sig = lambda o: 1.0 / (1.0 + np.exp(-np.clip(np.asarray(o, np.float64), -60, 60)))  # noqa: E731
+        if all(np.allclose(d["f_dc_%d" % k], rest["f_dc_%d" % k], atol=1e-4) for k in range(3)) and \
+                np.allclose(sig(d["opacity"]), sig(rest["opacity"]), atol=1e-3):
             return c, d
     return None, None
 
@@ -207,6 +211,9 @@ def ply_quats(d):
     return q / np.linalg.norm(q, axis=1, keepdims=True)
 
 
+PBR_FIELDS = ("albedo_r", "albedo_g", "albedo_b", "roughness", "metallic", "nx", "ny", "nz")
+
+
 def write_splats(out_dir, al, colors, world, quat_world, log_scale, source):
     """gs_rest.ply: positions/quaternions (w,x,y,z) in Blender world, log scales in MIA units."""
     n = len(world)
@@ -222,7 +229,21 @@ def write_splats(out_dir, al, colors, world, quat_world, log_scale, source):
             cols["f_rest_%d" % k] = source["f_rest_%d" % k]
             k += 1
         sh_rest = k
-    cols["opacity"] = colors["opacity"]
+    pbr = source is not None and all(k in source.dtype.names for k in PBR_FIELDS)
+    if pbr:
+        # PBR materials (MatSpray hybrid .ply): copied as they are; normals rotated with the splats
+        for k in PBR_FIELDS:
+            cols[k] = source[k]
+        src = np.stack([source["x"], source["y"], source["z"]], 1).astype(np.float64)
+        A, t, err = fit_affine(src, world)
+        U, _, Vt = np.linalg.svd(A)
+        R = U @ Vt
+        nrm = np.stack([source["nx"], source["ny"], source["nz"]], 1).astype(np.float64) @ R.T @ BLENDER_TO_PLY.T
+        nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
+        cols["nx"], cols["ny"], cols["nz"] = nrm[:, 0], nrm[:, 1], nrm[:, 2]
+        log(f"PBR source: albedo/roughness/metallic + normals (source -> world fit max {err.max():.2e} m)")
+    op = np.asarray(source["opacity"] if source is not None else colors["opacity"], np.float64)
+    cols["opacity"] = np.where(np.isfinite(op), op, np.sign(op) * 20.0)   # no inf from MIA's logit
     for i in range(3):
         cols["scale_%d" % i] = log_scale[:, i] + math.log(al["s"])
     for i in range(4):
@@ -230,7 +251,7 @@ def write_splats(out_dir, al, colors, world, quat_world, log_scale, source):
     path = os.path.join(out_dir, "gs_rest.ply")
     write_ply(path, cols)
     sh_degree = {0: 0, 9: 1, 24: 2, 45: 3}.get(sh_rest, 0)
-    log(f"wrote {path}: {n} splats, SH degree {sh_degree}")
+    log(f"wrote {path}: {n} splats, SH degree {sh_degree}{', PBR (hybrid)' if pbr else ''}")
     return sh_degree
 
 

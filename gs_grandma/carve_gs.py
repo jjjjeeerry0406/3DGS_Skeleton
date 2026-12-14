@@ -28,6 +28,7 @@ p.add_argument("--min_views", type=int, default=6)
 p.add_argument("--min_opacity", type=float, default=0.05)
 p.add_argument("--radius", type=float, default=0.45)
 p.add_argument("--height", type=float, default=1.38, help="rescale to this height (m); 0 = keep")
+p.add_argument("--ring_m", type=float, default=0, help="metric camera-ring radius (m); >0: scale = ring_m / ring radius (overrides --height)")
 p.add_argument("--keep_frame", action="store_true", help="write the kept Gaussians in the original COLMAP frame (no rotation/scale)")
 args = p.parse_args()
 
@@ -68,11 +69,17 @@ up /= np.linalg.norm(up)
 keep = (seen >= args.min_views) & (inside >= args.ratio * seen) & (opa >= args.min_opacity)
 print(f"kept {keep.sum()} / {n} Gaussians")
 
+def _num_key(r):  # "17.jpg" -> 17; "17_r90.jpg" (rotated photo) sorts by its leading number
+    import re
+    m = re.match(r"\d+", os.path.splitext(r[0])[0])
+    return (int(m.group()) if m else 1 << 30, r[0])
+
+
 # per-camera roll / pitch w.r.t. the rig's up direction
 with open(os.path.join(os.path.dirname(args.out), "camera_tilt.csv"), "w", newline="") as fp:
     wr = csv.writer(fp)
     wr.writerow(["name", "roll_deg", "pitch_deg"])
-    for name, R in sorted(tilt_rows, key=lambda r: int(os.path.splitext(r[0])[0])):
+    for name, R in sorted(tilt_rows, key=_num_key):
         uc = R @ up  # world up in camera coords (x right, y down, z forward)
         roll = np.degrees(np.arctan2(uc[0], -uc[1]))
         pitch = np.degrees(np.arcsin(np.clip(-uc[2], -1, 1)))  # >0: camera looks down (relative to mean camera up)
@@ -105,7 +112,10 @@ if args.keep_frame:
     print(f"wrote {args.out} ({len(idx)} Gaussians, COLMAP frame)")
     sys.exit(0)
 scale = 1.0
-if args.height > 0:
+if args.ring_m > 0:
+    scale = args.ring_m / cam_dist
+    print(f"scale from camera ring {args.ring_m} m -> height {(P[:, 1].max() - P[:, 1].min()) * scale:.3f} m")
+elif args.height > 0:
     scale = args.height / (P[:, 1].max() - P[:, 1].min())
 P = (P - [med[0], P[:, 1].min(), med[1]]) * scale
 print(f"after cleanup {len(P)}; height before scale {(P[:, 1].max()) / scale:.3f}; scale {scale:.4f}")

@@ -1,4 +1,4 @@
-import sys, struct, numpy as np
+import os, sys, struct, numpy as np
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from plyfile import PlyData
@@ -32,7 +32,30 @@ for fp in ["/home/jerrysun900406/.local/share/fonts/msjh.ttc"]:
 plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "DejaVu Sans"]
 # MIA-predicted joints (captured pose, normalized space) -> Blender world via normed.ply -> gs_rest fit
 MJ = None
-if len(sys.argv) > 4:
+if len(sys.argv) > 3 and sys.argv[3].endswith(".glb"):
+    # MIA joints.glb: its point cloud and joint spheres share one space -> fit that space to the splats
+    import json
+    b = open(sys.argv[3], "rb").read(); jl = struct.unpack_from("<I", b, 12)[0]
+    J = json.loads(b[20:20 + jl]); off0 = 20 + jl + 8
+    N, mj, mnames = None, [], []
+    for node in J["nodes"]:
+        if "mesh" not in node:
+            continue
+        a = J["accessors"][J["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
+        nm = node.get("name", "")
+        if nm == "mesh":
+            bv = J["bufferViews"][a["bufferView"]]
+            N = np.frombuffer(b, np.float32, a["count"] * 3, off0 + bv.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, 3).astype(float)
+        elif ":" in nm or nm.startswith("mixamo"):
+            mnames.append(nm); mj.append((np.array(a["min"]) + np.array(a["max"])) / 2)
+    Pall = np.stack([v["x"], v["y"], v["z"]], 1).astype(float) @ B2P
+    X = np.hstack([N, np.ones((len(N), 1))]); Am, *_ = np.linalg.lstsq(X, Pall, rcond=None)
+    print("joints.glb points->world fit max err", np.abs(X @ Am - Pall).max())
+    MJ = {nm: np.append(p, 1) @ Am for nm, p in zip(mnames, mj)}
+    dev = {nm: np.linalg.norm(MJ[nm] - H[i]) for i, nm in enumerate(names) if nm in MJ}
+    for nm, d in sorted(dev.items(), key=lambda kv: -kv[1]):
+        print(f"  {nm:28s} {d*100:6.1f} cm")
+elif len(sys.argv) > 4:
     nv = PlyData.read(sys.argv[3])["vertex"]
     N = np.stack([nv["x"], nv["y"], nv["z"]], 1).astype(float)
     Pall = np.stack([v["x"], v["y"], v["z"]], 1).astype(float) @ B2P
@@ -63,5 +86,5 @@ for ax, (title, r, d) in zip(axs, views):
         for j, s in enumerate(short):
             ax.annotate(s, (hx[j], hy[j]), xytext=(4, 2), textcoords="offset points", fontsize=7, color="#1f3b99", zorder=7)
     ax.set_title(title, fontsize=16); ax.set_aspect("equal"); ax.axis("off")
-fig.suptitle("21314 3DGS（建模姿勢）+ 骨架檔骨架：紅線＝骨頭、黃點＝骨架檔關節、藍圈＝MIA 預測關節", fontsize=18)
+fig.suptitle(os.environ.get("OV_TITLE", "21314") + " 3DGS（建模姿勢）+ 骨架檔骨架：紅線＝骨頭、黃點＝骨架檔關節、藍圈＝MIA 預測關節", fontsize=18)
 plt.tight_layout(); plt.savefig(OUT, dpi=110); print("saved", OUT, "splats", len(P), "bones", nb)
