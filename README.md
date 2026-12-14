@@ -1,0 +1,73 @@
+# 3DGS_Skeleton：多視角照片 → 3DGS 人物模型 → 自動綁骨 → Unreal 動作
+
+以多視角照片重建人物 3D Gaussian Splatting（3DGS）模型，用 [Make-It-Animatable](https://github.com/jasongzy/Make-It-Animatable)（MIA）自動產生 Mixamo 骨架與每個 Gaussian 的蒙皮權重，最後在 Unreal Engine 5.7 中讓 3DGS 模型隨骨架做動作。
+
+## Unreal Viewer
+
+Unreal 端使用的是 **[UE_PBR_VIEWER](https://github.com/jjjjeeerry0406/UE_PBR_VIEWER)**（GaussianSplatting 外掛，UE 5.7，`ms_3dgs_pbr` 專案）的修改版本，本專案新增的功能已推送到該 repo：
+
+- `.blend` 3DGS 骨架檔直接拖進 Content Browser 匯入（背景呼叫 Blender 執行 `gs_blend_export.py`）
+- `Gaussian Splat Skinned Actor`：CPU LBS 蒙皮，每幀原地更新 GPU splat buffer
+- 匯入後初始狀態 = 影像建模的原始姿勢，不附加動作；動作在 Sequencer 中編輯
+- 使用方式見 UE_PBR_VIEWER README 第 11 節
+
+本 repo 的 [ue_export/gs_blend_export.py](ue_export/gs_blend_export.py) 是外掛 `Resources/Blender/gs_blend_export.py` 的副本，方便單獨在 Blender 中測試。
+
+## 流程
+
+```
+多視角照片 (約 70 張)
+  │ run_3dgs.sh <id>          COLMAP + rembg 遮罩 + FastGS 訓練 → 人物 3DGS (SH)
+  ▼
+grandma_<id>_gs.ply (直立, 腳在 y=0)
+  │ run_mia.sh --gs           Make-It-Animatable 預測關節、權重、姿勢
+  ▼
+<name>.blend + rest_lbs.ply (T-pose) + normed.ply + joints.glb
+  │ 拖進 Unreal (UE_PBR_VIEWER)  → gs_blend_export.py：rest = 建模姿勢、關節對齊、0_rest_pose
+  ▼
+Unreal Sequencer 編輯動作
+```
+
+選用分支：
+
+- `run_3dgs_pbr.sh`：MatSpray 3DGS-PBR（可重打光，hybrid = SH + albedo/roughness/metallic）
+- `run_rig_pbr.sh` + `rig_pbr/`：PBR 模型綁骨後逐幀擺姿勢、重打光，`bake_frames_ue.py` 輸出給 Unreal 4D 序列
+- `run_ue_seq.sh` / `run_ue_perf.sh` / `run_ue_gpu.sh`：Unreal 4D 序列播放與效能量測
+
+## 目錄
+
+| 路徑 | 內容 |
+|---|---|
+| `run_*.sh` | 各步驟的入口腳本（每個檔頭有用法說明） |
+| `gs_grandma/` | 3DGS 建模：遮罩、人物裁切與直立、渲染、統計；`*_run/` 為各次建模的時間與 PSNR 紀錄 |
+| `pbr_grandma/` | MatSpray 3DGS-PBR 輸入準備與結果統計 |
+| `mia_patch/` | 放進 Make-It-Animatable 專案的無 UI 執行腳本 `run_headless.py` 與環境建置紀錄 |
+| `rig_pbr/` | PBR 模型綁骨與逐幀姿勢（Step 1~7） |
+| `ue_check/` | 在 Unreal 內執行的檢查 / 效能 / 蒙皮測試腳本；`skel_overlay.py` 產生 3DGS + 骨架疊圖 |
+| `ue_export/` | `.blend` → PLY + FBX + 權重的 Blender 匯出腳本 |
+| `report/` | 簡報用的圖表、相機分析、Blender 渲染腳本 |
+| `anims/` | Mixamo 動作掃描與縮圖（動作 FBX 本身不附） |
+
+大型資料（照片、PLY、.blend、FBX、影片）不在版控中。
+
+## 環境
+
+- WSL2 Ubuntu 22.04、CUDA GPU
+- COLMAP、FastGS（3DGS 訓練）、rembg
+- Make-It-Animatable（conda env `mia`，Python 3.11；子模組 `3dgs-render-blender-addon`）
+- Blender 4.2 以上（.blend 讀取與匯出）
+- Unreal Engine 5.7 + [UE_PBR_VIEWER](https://github.com/jjjjeeerry0406/UE_PBR_VIEWER)
+
+## 骨架匯出重點（gs_blend_export.py）
+
+| 問題 | 解法 |
+|---|---|
+| MIA 的 `.blend` 開啟後帶有動作，不是建模姿勢 | 把骨架 rest pose 設為建模（capture）姿勢，splat 用原始建模結果，所有動作重新 key 以保持世界空間骨骼運動 |
+| UE 匯入 FBX 時以 time 0 的姿勢重新綁定（rebind），造成動作變形 | 加入排序最前面的靜止動作 `0_rest_pose`，讓 time 0 = bind pose |
+| 部分骨頭（例如 LeftToeBase）偏離 MIA 預測關節約 30 cm | 建模姿勢的骨頭頭端對齊 `joints.glb` 的關節點，保留骨頭扭轉；對齊後誤差 ≤ 1.5 cm |
+| 重新 key 動作太慢（3 分 21 秒） | 以解析方式直接計算 matrix_basis 並批次寫入 fcurve（21 秒） |
+
+## 已知限制
+
+- MIA 只依點雲外形預測關節，不使用顏色。穿和服等看不到腿型時，膝蓋、腳踝位置是依人體先驗推測（21314：腳踝高度約 11~14%，一般約 4~5%；左右大腿長度差 6.5 cm）。
+- 裙擺的左右腿權重是硬切分，大步動作時裙擺會被撕開。

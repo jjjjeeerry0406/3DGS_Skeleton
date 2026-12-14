@@ -1,0 +1,49 @@
+{
+ "id": "21285",
+ "summarized_at": "2026-12-11T10:01",
+ "note": "第一次測試：COLMAP 與訓練時間取自 2026-12-10 的 log（當時 GPU 另有其他工作），摳人時間為重新執行所測，未含複製照片時間",
+ "stages_s": {
+  "colmap": 938.0,
+  "train": 442.0,
+  "carve": 29.1
+ },
+ "total_s": 1409.1,
+ "train_loop_s": 358.7,
+ "images": 70,
+ "registered": 70,
+ "sparse_points": 101640,
+ "reproj_px": 1.19,
+ "scene_gaussians": 447012,
+ "person_gaussians": 40628,
+ "psnr": {
+  "resolution": "1/2 (training)",
+  "views": "all training views (no hold-out)",
+  "mean": 30.66,
+  "min": 26.2,
+  "max": 34.36,
+  "person_mean": 30.67,
+  "person_min": 25.13,
+  "worst": [
+   [
+    "16.jpg",
+    26.2
+   ],
+   [
+    "41.jpg",
+    26.79
+   ],
+   [
+    "40.jpg",
+    27.01
+   ],
+   [
+    "39.jpg",
+    27.43
+   ],
+   [
+    "15.jpg",
+    27.56
+   ]
+  ]
+ }
+}

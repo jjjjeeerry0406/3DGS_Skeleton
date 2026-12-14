@@ -1,0 +1,5 @@
+模型：/home/jerrysun900406/MatSpray/output/grandma_21314/3dgs/chkpnt70000.pth
+視角數：70，Gaussian 數：399435
+破洞率    平均 0.783%  最大 5.328%（11）
+floater 率 平均 1.089%  最大 5.962%（6）
+遮罩內 PSNR 平均 28.32  最低 17.10（11）

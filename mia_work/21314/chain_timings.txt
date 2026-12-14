@@ -1,0 +1,6 @@
+ue_seq_4dgs rc=0 95s
+ue_gpu_rig rc=0 68s
+ue_gpu_4dgs rc=0 72s
+mia_mesh rc=0 91s
+mia_gs rc=0 24s
+3dgs_pbr rc=0 16769s

@@ -1,0 +1,13 @@
+# 大型資料與輸出不進版控
+*.ply
+*.blend
+*.blend1
+*.fbx
+*.glb
+*.npz
+*.mp4
+*.log
+data_grandma/
+output*/
+Make-It-Animatable/
+__pycache__/
