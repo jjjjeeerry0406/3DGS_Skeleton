@@ -3,11 +3,16 @@ Export a Make-It-Animatable (MIA) 3DGS rig (.blend) into files Unreal can import
 
 Run by the GaussianSplatting editor plugin when a .blend is imported:
   blender.exe -b <file.blend> --factory-startup --python gs_blend_export.py -- --out <dir> [--rest-ply p] [--source-ply p]
+                [--keep-actions 1]
 
 Outputs in <dir>:
   gs_rest.ply   3DGS splats in the rest (bind) pose. Axes are chosen so the plugin's PLY
                 importer places the splats where Unreal's FBX importer places the skeleton.
-  rig.fbx       Armature (+ a small skinned bone proxy mesh) with every action in the file.
+  rig.fbx       Armature (+ a small skinned bone proxy mesh) with the rest-pose action only
+                (every action in the file with --keep-actions 1). Animations are added later
+                with gs_anim_import.py.
+  rig_capture.blend  The armature alone, rest = captured pose; gs_anim_import.py adds actions to it.
+  rest_mia.json Bone matrices of MIA's T-pose rest (world), the retarget reference.
   gs_skin.bin   Per-splat bone indices/weights, splat rest positions and joint positions
                 in Blender world space (used by Unreal to align splats with the skeleton).
   manifest.json Summary (counts, actions, fit errors) read by the importer.
@@ -27,7 +32,7 @@ def log(*a):
 
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out = {"out": None, "rest_ply": None, "source_ply": None, "pose_ply": None, "joints_glb": None}
+    out = {"out": None, "rest_ply": None, "source_ply": None, "pose_ply": None, "joints_glb": None, "keep_actions": "0"}
     i = 0
     while i < len(argv):
         k = argv[i].lstrip("-").replace("-", "_")
@@ -712,6 +717,37 @@ def export_fbx(out_dir, arm):
     return actions
 
 
+def save_mia_rest(out_dir, arm):
+    """MIA's T-pose rest (before the captured pose becomes the rest): retarget reference."""
+    data = {"armature_world": [list(r) for r in arm.matrix_world],
+            "bones": {b.name: {"parent": b.parent.name if b.parent else None,
+                               "matrix": [list(r) for r in (arm.matrix_world @ b.matrix_local)]}
+                      for b in arm.data.bones}}
+    with open(os.path.join(out_dir, "rest_mia.json"), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+def save_rig_blend(out_dir, arm):
+    """Keep only the armature (rest = captured pose) for gs_anim_import.py."""
+    for o in list(bpy.data.objects):
+        if o is not arm:
+            bpy.data.objects.remove(o, do_unlink=True)
+    rest = bpy.data.actions.get(REST_ACTION)
+    if rest is not None:
+        bpy.data.actions.remove(rest)
+    for a in bpy.data.actions:
+        a.use_fake_user = True
+    if arm.animation_data:
+        set_action(arm, None)
+    for block in (bpy.data.meshes, bpy.data.materials, bpy.data.node_groups, bpy.data.images, bpy.data.cameras):
+        for d in list(block):
+            if d.users == 0:
+                block.remove(d)
+    path = os.path.join(out_dir, "rig_capture.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, compress=True)
+    log(f"wrote {path}: armature only, {len(bpy.data.actions)} action(s)")
+
+
 def main():
     args = parse_args()
     out_dir = args["out"]
@@ -745,6 +781,15 @@ def main():
     R_align = quat_from_matrix(al["R"])
 
     pose_path, pose = (args["pose_ply"], read_ply(args["pose_ply"])) if args["pose_ply"] else find_pose_ply(blend_dir, rest)
+    save_mia_rest(out_dir, arm)
+    keep_actions = args["keep_actions"] not in ("0", "", "false", "False")
+    if not keep_actions:
+        dropped = [a.name for a in bpy.data.actions]
+        if arm.animation_data:
+            set_action(arm, None)
+        for a in list(bpy.data.actions):
+            bpy.data.actions.remove(a)
+        log(f"rig only: {len(dropped)} action(s) in the .blend not imported {dropped} (add animations later)")
     arm.data.pose_position = "POSE"
     active_before = arm.animation_data.action.name if arm.animation_data and arm.animation_data.action else ""
     capture = None
@@ -811,26 +856,28 @@ def main():
 
     fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base
     active = active_before
-    manifest = {"version": 1, "blend": bpy.data.filepath, "splats": n, "bones": bone_names,
+    manifest = {"version": 2, "rig_blend": "rig_capture.blend", "mia_rest": "rest_mia.json", "blend": bpy.data.filepath, "splats": n, "bones": bone_names,
                 "unweighted_splats": unweighted, "rest_ply": rest_path, "sh_source_ply": src_path,
                 "sh_degree": sh_degree, "rest_fit_max_error_m": fit_err, "fps": fps, "actions": actions, "active_action": active,
                 "capture_pose": capture,
                 "files": {"ply": "gs_rest.ply", "fbx": "rig.fbx", "skin": "gs_skin.bin"}}
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
+    save_rig_blend(out_dir, arm)
     log("DONE")
 
 
-try:
-    main()
-except SystemExit as e:
-    if e.code not in (None, 0):
-        print("[gs_blend_export] ERROR:", e.code, flush=True)
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            print("[gs_blend_export] ERROR:", e.code, flush=True)
+            sys.stdout.flush()
+            os._exit(2)
+        raise
+    except Exception:
+        import traceback
+        traceback.print_exc()
         sys.stdout.flush()
-        os._exit(2)
-    raise
-except Exception:
-    import traceback
-    traceback.print_exc()
-    sys.stdout.flush()
-    os._exit(3)
+        os._exit(3)

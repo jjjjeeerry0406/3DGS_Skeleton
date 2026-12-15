@@ -25,6 +25,30 @@ Unreal 端使用的是 **[UE_PBR_VIEWER](https://github.com/jjjjeeerry0406/UE_PB
 
 ashin（外套＋長褲）與 child（洋裝，T-pose）兩個 3DGS（SH）骨架檔放在同一場景，各自在 Sequencer 的骨架上加動畫軌道播放跳舞動作。完整錄影（24 秒）：[docs/video/ue_skin_ashin_child.mp4](docs/video/ue_skin_ashin_child.mp4)
 
+### 動作另外匯入（Add Animations，2026-12-15）
+
+`.blend` 骨架檔匯入時只產生 3DGS＋骨架；動作之後在 Content Browser 右鍵 SkinAsset → **Add Animations...** 選 FBX 加入（可多選、可累積），由 `ue_export/gs_anim_import.py` 依骨頭名稱重定向到該人物的骨架。
+
+![匯入骨架檔 → Add Animations → Sequencer 播放 kick → dance_turn](docs/img/ue_add_animations.gif)
+
+完整操作影片（67 秒，含字幕）：[docs/video/ue_add_animations.mp4](docs/video/ue_add_animations.mp4)
+
+### MetaHuman 骨架動作
+
+MetaHuman 身體骨架與 UE5 Manny 相同（pelvis、spine_01~05、upperarm_l…），休息姿勢是 A-pose。`gs_anim_import.py` 會自動辨識 UE/MetaHuman 骨頭名稱並對照到 Mixamo 名稱，再把來源 A-pose 逐骨頭校正成 T-pose 後重定向；Mixamo 動作不受影響。
+
+![ashin 3DGS 播放 MetaHuman（UE5 Manny）動作：Walk → Jog → Attack → Jump](docs/img/ue_metahuman_anims.gif)
+
+完整操作影片（82 秒，含字幕）：[docs/video/ue_metahuman_anims.mp4](docs/video/ue_metahuman_anims.mp4)
+
+| 檢查 | 結果 |
+|---|---|
+| 來源骨架 vs 重定向後骨架（待機、走路、攻擊，正面＋側面） | 逐幀重疊 |
+| UE 匯入後骨頭縮放 / 骨長誤差 | 1.0 / < 0.0001 cm |
+| 測試動作（`ue_check/export_metahuman_anims.py` 從引擎內建 Mannequin 匯出） | Idle、Walk、Jog、Jump、Attack 01/02、Dash、Death |
+
+> 影片中的右鍵選單、檔案對話框、Sequencer 選單為插入的截圖（Windows 錄影只錄主視窗）；等待段落加速。
+
 ## 3DGS＋骨架複合圖（21314）
 
 ![3DGS 模型與骨架四視角疊合](docs/img/skeleton_overlay_21314.jpg)
@@ -97,8 +121,8 @@ Unreal Sequencer 編輯動作
 | `pbr_grandma/` | MatSpray 3DGS-PBR 輸入準備與結果統計 |
 | `mia_patch/` | 放進 Make-It-Animatable 專案的無 UI 執行腳本 `run_headless.py` 與環境建置紀錄 |
 | `rig_pbr/` | PBR 模型綁骨與逐幀姿勢（Step 1~7） |
-| `ue_check/` | 在 Unreal 內執行的檢查 / 效能 / 蒙皮測試腳本；`skel_overlay.py` 產生 3DGS + 骨架疊圖 |
-| `ue_export/` | `.blend` → PLY + FBX + 權重的 Blender 匯出腳本 |
+| `ue_check/` | 在 Unreal 內執行的檢查 / 效能 / 蒙皮測試腳本；`skel_overlay.py` 產生 3DGS + 骨架疊圖；`add_anims.py` 批次加 Mixamo 動作；`export_metahuman_anims.py` 匯出 MetaHuman 測試動作 |
+| `ue_export/` | `.blend` → PLY + FBX + 權重的 Blender 匯出腳本（`gs_blend_export.py`）；Add Animations 動作重定向（`gs_anim_import.py`，支援 Mixamo 與 UE/MetaHuman 骨架） |
 | `report/` | 簡報用的圖表、相機分析、Blender 渲染腳本 |
 | `anims/` | Mixamo 動作掃描與縮圖（動作 FBX 本身不附） |
 
