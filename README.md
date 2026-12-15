@@ -49,6 +49,14 @@ MetaHuman 身體骨架與 UE5 Manny 相同（pelvis、spine_01~05、upperarm_l�
 
 > 影片中的右鍵選單、檔案對話框、Sequencer 選單為插入的截圖（Windows 錄影只錄主視窗）；等待段落加速。
 
+### 根位移：每段動作接續或回到原點（2026-12-15）
+
+帶根位移的動作（走路、慢跑、Dash）預設每段從自己的起點開始。Sequencer 對動畫段落按右鍵 → **Root Motion Position** 可逐段設定：**Continue From Previous Clip**（從上一段結束的水平位置接續）或 **Start At Own Position**（回到原點）；移動段落後按 **Update Root Motion Positions** 重算。ashin 4 個 MetaHuman 動作實測：第 2、4 段接續、第 3 段回原點 → 交界跳動 0／1230／0 cm。
+
+PBR 骨架檔也能用同一流程換動作（ashin PBR 40.8 萬個高斯、22／22 根骨頭綁定，法線跟著骨頭旋轉）：
+
+![ashin PBR：第 30 幀走路、第 75 幀慢跑（接續，約 10 m 外）、第 120 幀攻擊（回到原點）](docs/img/ue_pbr_root_motion.jpg)
+
 ## 3DGS＋骨架複合圖（21314）
 
 ![3DGS 模型與骨架四視角疊合](docs/img/skeleton_overlay_21314.jpg)
@@ -89,7 +97,21 @@ SRC=/mnt/d/fbody_3dgs/data_ashin/jpg NAME=ashin RING_M=1.17 ./run_3dgs.sh ashin
 OV_TITLE=ashin python ue_check/skel_overlay.py <ue_export 資料夾> <out.png> <joints.glb>
 ```
 
-PBR 骨架檔（MatSpray 結果綁骨，保留 albedo/roughness/metallic/法線）：`run_pbr_skel.sh <名稱> <pbr_grandma/<id> 資料夾>`，驗證中。
+PBR 骨架檔（MatSpray 結果綁骨，保留 albedo/roughness/metallic/法線）：`run_pbr_skel.sh <名稱> <pbr_grandma/<id> 資料夾>`；Unreal 換動作已實測（ashin）。
+
+## 骨架模型 PSNR（2026-12-15）
+
+骨架檔用 Unreal 匯入的同一支腳本匯出擷取姿勢（`gs_blend_export.py`）→ 依索引對齊回原模型座標（`skel_psnr/align_skel.py`）→ 放回場景取代人物高斯（`skel_psnr/compose.py`）→ 用訓練照片算 PSNR（解析度 1/2）。入口：`run_skel_psnr.sh <項目…>`。
+
+| 模型 | 原 3DGS（全圖／人物區） | 骨架檔（全圖／人物區） |
+|---|---|---|
+| 21285 SH | 30.66／30.67 dB | 30.65／30.65 dB |
+| 21314 SH | 31.14／31.71 dB | 31.12／31.67 dB |
+| ashin SH | 30.86／30.29 dB | 30.85／30.24 dB |
+| child SH | 31.08／33.70 dB | 31.08／33.69 dB |
+| 21285 v2／ashin／child PBR | 骨架檔與 PBR 原檔逐張相同（差 0.00 dB） | |
+
+加上骨架不會讓畫質變差（差 ≤ 0.02 dB）。PBR 的絕對畫質以 MatSpray 評估為準（21285 v2 27.01、ashin 25.96、child 24.77 dB）。21285 原本只匯出 SH 0 階（27.73 dB），`gs_blend_export.py` 改為也在同層 `3dgs/` 資料夾找 SH 原檔後為 30.65 dB。
 
 ## 流程
 
@@ -123,6 +145,7 @@ Unreal Sequencer 編輯動作
 | `rig_pbr/` | PBR 模型綁骨與逐幀姿勢（Step 1~7） |
 | `ue_check/` | 在 Unreal 內執行的檢查 / 效能 / 蒙皮測試腳本；`skel_overlay.py` 產生 3DGS + 骨架疊圖；`add_anims.py` 批次加 Mixamo 動作；`export_metahuman_anims.py` 匯出 MetaHuman 測試動作 |
 | `ue_export/` | `.blend` → PLY + FBX + 權重的 Blender 匯出腳本（`gs_blend_export.py`）；Add Animations 動作重定向（`gs_anim_import.py`，支援 Mixamo 與 UE/MetaHuman 骨架） |
+| `skel_psnr/` | 骨架模型 PSNR：對齊（`align_skel.py`）與放回場景（`compose.py`），入口 `run_skel_psnr.sh` |
 | `report/` | 簡報用的圖表、相機分析、Blender 渲染腳本 |
 | `anims/` | Mixamo 動作掃描與縮圖（動作 FBX 本身不附） |
 

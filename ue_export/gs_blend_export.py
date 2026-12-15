@@ -165,6 +165,8 @@ def find_rest_ply(blend_dir, n):
 
 def find_source_ply(blend_dir, rest):
     dirs = [blend_dir, os.path.dirname(blend_dir), os.path.dirname(os.path.dirname(blend_dir))]
+    # results_<id>/rig_3dgs/x.blend with the trained splats in results_<id>/3dgs/
+    dirs.insert(1, os.path.join(os.path.dirname(blend_dir), "3dgs"))
     stem = os.path.splitext(os.path.basename(bpy.data.filepath))[0]
     cands = []
     for d in dirs:
