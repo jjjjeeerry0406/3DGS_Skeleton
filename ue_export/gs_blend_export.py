@@ -32,7 +32,8 @@ def log(*a):
 
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    out = {"out": None, "rest_ply": None, "source_ply": None, "pose_ply": None, "joints_glb": None, "keep_actions": "0"}
+    out = {"out": None, "rest_ply": None, "source_ply": None, "pose_ply": None, "joints_glb": None, "keep_actions": "0",
+           "joint_clamp": "2.0", "joint_clamp_margin": "0.02"}
     i = 0
     while i < len(argv):
         k = argv[i].lstrip("-").replace("-", "_")
@@ -219,6 +220,86 @@ def ply_quats(d):
 
 
 PBR_FIELDS = ("albedo_r", "albedo_g", "albedo_b", "roughness", "metallic", "nx", "ny", "nz")
+
+
+# ---------------------------------------------------------------- joint clamp
+# A long splat lying along the thigh that reaches past the knee is invisible standing up, but once the
+# knee bends the part past the joint follows the thigh and sticks out of the leg as a spike (no weight
+# blend can bend a single Gaussian). Splats on limb bones are shortened along the bone axis so their
+# k-sigma extent stays within [head - margin, child head + margin]; centre, colour, opacity unchanged.
+LIMB = ("UpLeg", "Leg", "Foot", "Arm", "ForeArm")
+
+
+def jc_quat_to_mat(q):            # (n,4) w,x,y,z -> (n,3,3)
+    q = q / np.linalg.norm(q, axis=1, keepdims=True)
+    w, x, y, z = q.T
+    return np.stack([np.stack([1 - 2*(y*y + z*z), 2*(x*y - w*z), 2*(x*z + w*y)], -1),
+                     np.stack([2*(x*y + w*z), 1 - 2*(x*x + z*z), 2*(y*z - w*x)], -1),
+                     np.stack([2*(x*z - w*y), 2*(y*z + w*x), 1 - 2*(x*x + y*y)], -1)], 1)
+
+
+def jc_mat_to_quat(m):            # (n,3,3) -> (n,4) w,x,y,z
+    n = len(m); q = np.zeros((n, 4))
+    t = m[:, 0, 0] + m[:, 1, 1] + m[:, 2, 2]
+    c0 = t > 0
+    s = np.sqrt(np.maximum(t[c0] + 1, 1e-12)) * 2
+    q[c0] = np.stack([0.25 * s, (m[c0, 2, 1] - m[c0, 1, 2]) / s, (m[c0, 0, 2] - m[c0, 2, 0]) / s, (m[c0, 1, 0] - m[c0, 0, 1]) / s], 1)
+    for i, (a, b, c) in enumerate(((0, 1, 2), (1, 2, 0), (2, 0, 1))):
+        sel = ~c0 & (np.argmax(np.stack([m[:, 0, 0], m[:, 1, 1], m[:, 2, 2]], 1), 1) == i)
+        if not sel.any():
+            continue
+        mm = m[sel]
+        s = np.sqrt(np.maximum(1 + mm[:, a, a] - mm[:, b, b] - mm[:, c, c], 1e-12)) * 2
+        v = np.zeros((sel.sum(), 4))
+        v[:, 0] = (mm[:, c, b] - mm[:, b, c]) / s
+        v[:, 1 + a] = 0.25 * s
+        v[:, 1 + b] = (mm[:, b, a] + mm[:, a, b]) / s
+        v[:, 1 + c] = (mm[:, c, a] + mm[:, a, c]) / s
+        q[sel] = v
+    return q
+
+
+def clamp_joint_splats(pos, log_scale, quat, bone_idx, bone_names, parents, heads, k=2.5, margin=0.01, min_ratio=0.05):
+    """pos/heads in the same space (m). log_scale (n,3), quat (n,4 w,x,y,z) are modified copies returned.
+    bone_idx: dominant bone per splat. Returns (log_scale, quat, n_changed, per-bone counts)."""
+    names = [b.split(":")[-1] for b in bone_names]
+    child = {}
+    for c, p in enumerate(parents):
+        if p >= 0:
+            child.setdefault(p, []).append(c)
+    R = jc_quat_to_mat(quat.astype(np.float64))
+    S = np.exp(log_scale.astype(np.float64))
+    cov = R @ (S[:, :, None] ** 2 * np.transpose(R, (0, 2, 1)))         # R diag(s^2) R^T
+    changed = np.zeros(len(pos), bool); counts = {}
+    for b, nm in enumerate(names):
+        if not nm.endswith(LIMB) or len(child.get(b, [])) != 1:
+            continue
+        h0, h1 = np.asarray(heads[b], float), np.asarray(heads[child[b][0]], float)
+        L = np.linalg.norm(h1 - h0); d = (h1 - h0) / L
+        sel = np.where(bone_idx == b)[0]
+        if len(sel) == 0:
+            continue
+        t = (pos[sel] - h0) @ d
+        var = np.einsum("i,nij,j->n", d, cov[sel], d)
+        e = k * np.sqrt(var)
+        allowed = np.minimum(np.maximum(t, 0) + margin, np.maximum(L - t, 0) + margin)
+        allowed = np.maximum(allowed, min_ratio * e)
+        f = np.minimum(1.0, allowed / np.maximum(e, 1e-9))
+        m = f < 0.999
+        if not m.any():
+            continue
+        ii = sel[m]; ff = f[m]
+        P = np.eye(3)[None] + (ff - 1)[:, None, None] * np.outer(d, d)[None]   # scale along d by f
+        cov[ii] = P @ cov[ii] @ P
+        changed[ii] = True; counts[nm] = int(m.sum())
+    idx = np.where(changed)[0]
+    if len(idx):
+        ev, evec = np.linalg.eigh(cov[idx])
+        evec = np.where(np.linalg.det(evec)[:, None, None] < 0, evec * np.array([1, 1, -1]), evec)
+        log_scale = log_scale.copy(); quat = quat.copy()
+        log_scale[idx] = 0.5 * np.log(np.maximum(ev, 1e-20))
+        quat[idx] = jc_mat_to_quat(evec)
+    return log_scale, quat, int(changed.sum()), counts
 
 
 def write_splats(out_dir, al, colors, world, quat_world, log_scale, source):
@@ -841,6 +922,17 @@ def main():
         log_scale = np.stack([rest["scale_%d" % i] for i in range(3)], 1).astype(np.float64)
         colors = rest
     fit_err = al["err"]
+    clamp_k = float(args["joint_clamp"] or 0)
+    clamp_m = float(args["joint_clamp_margin"] or 0.02)
+    clamp_info = {"k_sigma": clamp_k, "margin_m": clamp_m, "splats": 0}
+    if clamp_k > 0:
+        heads_w = np.array([np.array(arm.matrix_world @ b.head_local) for b in bones])
+        parents = [bone_names.index(b.parent.name) if b.parent else -1 for b in bones]
+        ls_w, quat_world, n_cl, per_bone = clamp_joint_splats(world, log_scale + math.log(al["s"]), quat_world, sk_idx[:, 0],
+                                                              bone_names, parents, heads_w, k=clamp_k, margin=clamp_m)
+        log_scale = ls_w - math.log(al["s"])
+        clamp_info.update({"splats": n_cl, "per_bone": per_bone})
+        log(f"joint clamp ({clamp_k} sigma, margin {clamp_m*100:.0f} cm): shortened {n_cl} splats reaching across limb joints {per_bone}")
     sh_degree = write_splats(out_dir, al, colors, world, quat_world, log_scale, source)
     write_skin(out_dir, arm, bones, world, sk_idx, sk_wts)
     # Unreal's FBX import checks the bind pose against the pose at FBX time 0, which is the first
@@ -861,7 +953,7 @@ def main():
     manifest = {"version": 2, "rig_blend": "rig_capture.blend", "mia_rest": "rest_mia.json", "blend": bpy.data.filepath, "splats": n, "bones": bone_names,
                 "unweighted_splats": unweighted, "rest_ply": rest_path, "sh_source_ply": src_path,
                 "sh_degree": sh_degree, "rest_fit_max_error_m": fit_err, "fps": fps, "actions": actions, "active_action": active,
-                "capture_pose": capture,
+                "capture_pose": capture, "joint_clamp": clamp_info,
                 "files": {"ply": "gs_rest.ply", "fbx": "rig.fbx", "skin": "gs_skin.bin"}}
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
