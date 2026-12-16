@@ -131,7 +131,7 @@ PBR 骨架檔（MatSpray 結果綁骨，保留 albedo/roughness/metallic/法線�
 **結果（Unreal 實測，踢腿 → 跑步 → 跳躍）：**
 
 - ashin（長褲，腿型清楚）：SH 膝蓋、胯下的尖刺消失；PBR 腿部碎片減少，肩膀、手肘附近仍有少量深色碎片。
-- 阿嬤（21314 SH、21285 PBR，和服）與 child（SH、PBR，洋裝）：腿被衣服遮住，沒有明顯的膝蓋尖刺，修正前後差異很小；剩下的問題是裙擺／和服被左右腿撕開、袖子碎塊，屬於裙擺權重的問題，關節截短解決不了。
+- 阿嬤（21314 SH、21285 PBR，和服）與 child（SH、PBR，洋裝）：腿被衣服遮住，沒有明顯的膝蓋尖刺，修正前後差異很小；剩下的問題是裙擺／和服被左右腿撕開、袖子碎塊，屬於裙擺權重的問題，關節截短解決不了（見下方「裙擺撕裂修正」）。
 - 靜止姿勢 PSNR 人物區下降 0.2–0.6 dB（見上表），阿嬤下降最多（0.5–0.6 dB）。
 
 **已匯入 Unreal 的骨架檔要重新匯入才會套用。**
@@ -139,6 +139,72 @@ PBR 骨架檔（MatSpray 結果綁骨，保留 albedo/roughness/metallic/法線�
 ![抬腿高斯錯誤修正前後（ashin，左右各為 SH／PBR）](docs/img/leg_lift_fix.jpg)
 
 修正前後對照影片：[ashin](docs/video/leg_lift_fix_compare.mp4)、[阿嬤與 child](docs/video/leg_lift_fix_grandma_child.mp4)
+
+## 裙擺撕裂修正：下擺權重平滑（2026-12-15）
+
+**現象：** 長裙、和服的人物（阿嬤、child）在跨步、踢腿、跳躍時，下擺被左右腿撕開，大腿和骨盆之間也有裂縫。
+
+**原因：** 每個高斯的權重來自最近的骨頭。下擺離腿骨很遠，左右腿之間、大腿和骨盆之間的權重是硬切開的；腿一張開，相鄰的高斯跟著不同的骨頭走，下擺就被撕開。
+
+**解法：** `gs_blend_export.py` 的 `skirt_harmonic_weights`，匯出時自動執行：
+
+1. 用三個測試姿勢（跨步、踢腿、劈腿）做蒙皮，找出相鄰高斯被拉長超過 1.4 倍、位移超過 1 cm 的「會撕裂」高斯。
+2. 往外擴 6 cm，只保留受腿／腳骨影響的高斯（不動上半身）。
+3. 在 k=8 的鄰近圖上解 screened Laplace（調和）方程，讓這些高斯的權重在腰、腿、腳之間平滑過渡，保留 2% 原權重讓裙子仍跟著腿動；共做 3 輪，每個高斯保留最大的 4 個權重。
+4. 不會撕裂的部分（褲子、裸露的腿）權重不變。
+
+| 參數 | 預設 | 說明 |
+|---|---|---|
+| `--skirt_smooth` | 1 | 設 0 關閉 |
+| `--skirt_keep` | 0.02 | 保留原權重的比例（0 最平滑，但裙下的腿在踢腿時會被拖糊） |
+| `--skirt_radius` | 0.06 | 撕裂區域往外擴的範圍（公尺） |
+
+manifest 的 `skirt_weights` 記錄處理範圍、平滑的高斯數與耗時。匯出時間增加 4–60 秒（SH）。
+
+**結果（撕裂率：下半身相鄰高斯被拉長 > 1.6 倍且 > 2 cm 的比例，跨步／踢腿／劈腿）：**
+
+| 模型 | 修正前 | 修正後 |
+|---|---|---|
+| 21314 SH（和服） | 3.99／6.08／3.74% | 1.54／2.35／1.02% |
+| child SH（洋裝） | 3.78／4.82／3.70% | 0.90／1.48／0.55% |
+| 21285 SH（和服） | 1.07／1.51／1.01% | 1.29／1.42／0.94% |
+| ashin SH（長褲） | 0.02／0.10／0.01% | 0.01／0.02／0.00% |
+| 21285 v2 PBR | 19.73／22.92／19.01% | 0.75／2.08／0.54% |
+| child PBR | 8.49／8.60／7.56% | 0.89／1.23／0.57% |
+| ashin PBR | 0.61／0.54／0.51% | 0.01／0.04／0.02% |
+
+試過但沒採用：體素擴散（只降到 2–2.8%）、左右腿參數化過渡（更差）、全身調和權重（child 的腿和 ashin 的褲子變糊）。踢腿 95° 這類大動作，下擺仍會拉伸，但不再整塊甩出。離線量測工具：`pbr_fix/tear_metric.py`、`pbr_fix/skirt_harmonic.py`（與匯出腳本相同的演算法，純 numpy）。
+
+![裙擺撕裂修正前後（阿嬤 21314 SH）](docs/img/skirt_fix.jpg)
+
+修正前後對照影片：[阿嬤 21314 與 child](docs/video/skirt_fix_compare.mp4)
+
+## PBR 糊與破洞修正：SH 幾何＋MatSpray 材質（2026-12-15）
+
+**現象：** PBR 骨架檔普遍比 SH 糊，身上有黑色斑點，看起來像破洞。
+
+**原因：**
+
+1. MatSpray 自己訓練出的高斯幾何較差（29–41 萬個）：child 洋裝膨脹、有灰白漂浮片，ashin 褲子和頭髮斑駁；同一個人的 SH 模型乾淨很多。
+2. MatSpray 的法線有 11–22% 朝內，相鄰法線夾角中位數 20–27°。Unreal 打光是 80% 方向光＋20% 環境光，朝內的高斯只剩環境光，就成了黑洞；法線雜亂則造成明暗斑駁。
+
+**解法：** `pbr_fix/sh2pbr.py` 改用 SH 模型的高斯，只從 MatSpray 拿材質：
+
+- 形狀、不透明度、SH 顏色：SH 模型。
+- albedo、roughness、metallic：兩個骨架檔先用骨頭頭端做相似轉換（Umeyama）、再 ICP 20 次對齊，取最近 8 個 MatSpray 高斯（依不透明度／距離² 加權）。對齊誤差中位數 ashin 3.5 mm、child 11 mm、21285 9 mm。
+- 法線：每個高斯最短軸方向，翻成背離最近骨頭，再和鄰近 12 個高斯做 2 次加權平滑。修正後朝內 0%，相鄰夾角 7–9°。
+
+```bash
+# SH 與 PBR 骨架檔先各用 gs_blend_export.py 匯出（gs_skin.bin + gs_rest.ply）
+python pbr_fix/sh2pbr.py <SH 匯出資料夾> <PBR 匯出資料夾> <SH 原始 ply> results_<id>/rig_shpbr/<名稱>.ply
+# 把 SH 骨架檔的 .blend 複製成同名 results_<id>/rig_shpbr/<名稱>.blend，拖進 Unreal
+```
+
+`gs_blend_export.py` 會優先使用與 .blend 同名的 ply 當來源，所以外掛不用改。新 PBR 的幾何等於 SH 骨架模型，畫質同 SH 骨架模型（人物區 21285 30.03、ashin 30.00、child 33.39 dB）。沒有採用「增加迭代次數重訓」：MatSpray 已訓練 7 萬次，問題在幾何本身，重訓一組約 4.5 小時也不會變乾淨。21314 沒有 MatSpray 模型，所以沒有新 PBR。
+
+![PBR 修正前後（child、ashin、阿嬤 21285）](docs/img/pbr_fix.jpg)
+
+修正前後對照影片：[child、ashin、阿嬤 21285](docs/video/pbr_fix_compare.mp4)
 
 ## 流程
 
@@ -172,6 +238,7 @@ Unreal Sequencer 編輯動作
 | `rig_pbr/` | PBR 模型綁骨與逐幀姿勢（Step 1~7） |
 | `ue_check/` | 在 Unreal 內執行的檢查 / 效能 / 蒙皮測試腳本；`skel_overlay.py` 產生 3DGS + 骨架疊圖；`add_anims.py` 批次加 Mixamo 動作；`export_metahuman_anims.py` 匯出 MetaHuman 測試動作 |
 | `ue_export/` | `.blend` → PLY + FBX + 權重的 Blender 匯出腳本（`gs_blend_export.py`）；Add Animations 動作重定向（`gs_anim_import.py`，支援 Mixamo 與 UE/MetaHuman 骨架） |
+| `pbr_fix/` | 裙擺撕裂量測（`tear_metric.py`）與權重平滑原型（`skirt_harmonic.py`）；SH 幾何＋MatSpray 材質的新 PBR（`sh2pbr.py`、`align_sp.py`） |
 | `skel_psnr/` | 骨架模型 PSNR：對齊（`align_skel.py`）與放回場景（`compose.py`），入口 `run_skel_psnr.sh` |
 | `report/` | 簡報用的圖表、相機分析、Blender 渲染腳本 |
 | `anims/` | Mixamo 動作掃描與縮圖（動作 FBX 本身不附） |
@@ -195,9 +262,11 @@ Unreal Sequencer 編輯動作
 | 部分骨頭（例如 LeftToeBase）偏離 MIA 預測關節約 30 cm | 建模姿勢的骨頭頭端對齊 `joints.glb` 的關節點，保留骨頭扭轉；對齊後誤差 ≤ 1.5 cm |
 | 重新 key 動作太慢（3 分 21 秒） | 以解析方式直接計算 matrix_basis 並批次寫入 fcurve（21 秒） |
 | 抬腿時跨過關節的長條高斯被甩出成尖刺 | 四肢骨上的高斯沿骨頭方向截短到關節前後 2 cm 內（`--joint_clamp 2.0`，見上方「抬腿高斯錯誤修正」） |
+| 裙擺、和服下擺被左右腿撕開 | 測試姿勢找出會撕裂的高斯，權重改成鄰近圖上的調和平滑（`--skirt_smooth 1`，見上方「裙擺撕裂修正」） |
+| PBR 骨架檔糊、有黑色破洞 | 與 .blend 同名的 ply 優先當來源；用 `pbr_fix/sh2pbr.py` 產生「SH 幾何＋MatSpray 材質＋幾何法線」的 ply |
 
 ## 已知限制
 
 - MIA 只依點雲外形預測關節，不使用顏色。穿和服等看不到腿型時，膝蓋、腳踝位置是依人體先驗推測（21314：腳踝高度約 11~14%，一般約 4~5%；左右大腿長度差 6.5 cm）。
-- 裙擺的左右腿權重是硬切分，大步動作時裙擺會被撕開。
-- PBR 骨架檔在大動作時肩膀、手肘附近仍有少量深色碎片（關節截短後減少，原因待查）。
+- 裙擺權重平滑後撕裂率降到 0.5–2.4%，但踢腿 95° 這類大動作下擺仍會拉伸；裙擺沒有布料物理擺動。
+- 舊的 MatSpray PBR 骨架檔在肩膀、手肘附近有深色碎片（原因是法線朝內）；改用 `sh2pbr.py` 的新 PBR 後沒有出現。21314 沒有 MatSpray 模型，還沒有新 PBR。
