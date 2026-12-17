@@ -33,6 +33,9 @@ p.add_argument("--rembg", required=True)
 p.add_argument("--out", required=True)
 p.add_argument("--scale", type=float, default=0.5)
 p.add_argument("--max_hole", type=float, default=0.002, help="fill compact enclosed holes smaller than this image fraction")
+p.add_argument("--matte_only", action="store_true",
+               help="2026-12-17: alpha = matte (e.g. GVM) inside the dilated carved silhouette; the core is NOT forced opaque\n"
+                    "(the carved 3DGS keeps some floor/background, which then became PBR floaters and edge halos)")
 p.add_argument("--preview", help="optional: write a contact sheet of a few results here")
 args = p.parse_args()
 os.makedirs(args.out, exist_ok=True)
@@ -99,7 +102,11 @@ for e in sorted(extr.values(), key=lambda e: (int(__import__("re").match(r"\d+",
     rem = np.asarray(Image.open(os.path.join(args.rembg, stem + ".png")).convert("L").resize((W, H), Image.BILINEAR))
     core = fill_holes(core) & (rem > 127) | core   # enclosed holes that rembg calls person -> solid
     band = fill_holes(band)                          # any other enclosed hole -> rembg decides
-    alpha = np.where(core, 255, np.where(band, rem, 0)).astype(np.uint8)
+    if args.matte_only:   # trust the matte; the carve only removes bystanders / far background
+        reg = fill_holes(np.asarray(sil.filter(ImageFilter.MaxFilter(15)).resize((W, H), Image.BILINEAR)) > 127)
+        alpha = np.where(reg, rem, 0).astype(np.uint8)
+    else:
+        alpha = np.where(core, 255, np.where(band, rem, 0)).astype(np.uint8)
     solid = fill_small_compact_holes(alpha > 127, args.max_hole * W * H)
     alpha[solid & (alpha <= 127)] = 255
     left = fill_holes(alpha > 127) & ~(alpha > 127)

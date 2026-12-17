@@ -206,6 +206,19 @@ python pbr_fix/sh2pbr.py <SH 匯出資料夾> <PBR 匯出資料夾> <SH 原始 p
 
 修正前後對照影片：[child、ashin、阿嬤 21285](docs/video/pbr_fix_compare.mp4)
 
+## 2026-12-16～17 更新
+
+- **骨架檔傾斜修正**：`run_pbr_skel.sh` 以 `MIA_UPRIGHT=1` 執行 Make-It-Animatable，只轉水平方向、保留輸入的垂直軸，去掉 13–31° 的身體傾斜（patch：`mia_patch/app_upright.patch`）。
+- **SH 方向修正**：`carve_gs.py` 轉座標時 SH 第 1–3 階係數一起旋轉（`gs_grandma/shrot.py`；舊模型用 `fix_sh_existing.py` 補轉，`--no_sh_rotate` 為舊行為）。
+- **擷取人物**：`carve_gs.py` 新增 `--strict_ratio`、`--floor_frac`（保留 rembg 漏掉的手臂、去掉腳下地板）；`run_3dgs.sh`、`run_3dgs_pbr.sh` 可用 `CARVE_ARGS` 傳入，例如張開的手被相機環範圍切掉時加 `--radius 0.6`。
+- **PBR 訓練輸入**（`run_3dgs_pbr.sh`、`make_rgba_input.py`）：
+  - `MASKS_UNDIST`／`MASKS_PHOTO` 指定擷取與訓練輸入的人物遮罩（例如 GVM，`mask_test/run_gvm.py`＋`gvm_clean.py`；去畸變遮罩轉回原始照片用 `pbr_grandma/tools/warp_masks_to_photo.py`）。
+  - `RGBA_ARGS=--matte_only`：透明度以遮罩為準，不再把擷取輪廓內部強制不透明（擷取結果夾帶的地板與背景會讓 PBR 模型長出雜點與邊緣光暈）。
+  - 建模後自動執行 `pbr_grandma/tools/pbr_render_eval.py`：在 MatSpray 訓練相機算 PSNR 與清晰度（渲染／相片的 Laplacian 能量比，全身與頭部）。
+- **時間統計**：`summarize_pbr_run.py` 修正建模跨午夜時子步驟時間為負數。
+- `pbr_grandma/tools/hull_filter_pbr.py`：PBR 雜點的事後過濾（多視角遮罩外殼），會讓 PSNR 下降，目前不採用，僅留作比較。
+- `mia_work/`：當日的建模串接腳本（`chain_pbr_1217.sh` 等），路徑依本機環境。
+
 ## 流程
 
 ```

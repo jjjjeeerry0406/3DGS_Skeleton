@@ -1,0 +1,27 @@
+diff --git a/app.py b/app.py
+index 3db1c1b..03dc727 100644
+--- a/app.py
++++ b/app.py
+@@ -644,6 +644,22 @@ def preprocess(db: DB):
+     leftupleg = joints[:, BONES_IDX_DICT[f"{MIXAMO_PREFIX}LeftUpLeg"]]
+     # rotate = Transform3d()
+     rotate = Transform3d(matrix=get_hips_transform(hips, rightupleg, leftupleg).transpose(-1, -2))
++    if os.environ.get("MIA_UPRIGHT") == "1":
++        # 2026-12-16: yaw-only canonicalization. The hips plane (Hips, RightUpLeg, LeftUpLeg) tilts forward/back
++        # when the predicted Hips sits in front of / behind the UpLegs, which leaned the whole rig 13-31 deg.
++        # Keep the input's vertical axis (input is axis-aligned upright) and only turn the body to face +z.
++        A = get_hips_transform(hips, rightupleg, leftupleg)[0].float()
++        u = A[1, :3]; k = int(torch.argmax(u.abs())); up = torch.zeros(3, device=u.device); up[k] = torch.sign(u[k])
++        t = (leftupleg - rightupleg)[0].float(); x = t - (t @ up) * up; x = x / x.norm()
++        z = torch.cross(x, up, dim=0)
++        if z @ A[2, :3] < 0:
++            print("[MIA_UPRIGHT] facing flipped vs hips plane, keeping original transform")
++        else:
++            R = torch.stack([x, up, z]); T = torch.eye(4, device=u.device)
++            T[:3, :3] = R; T[:3, 3] = -R @ hips[0].float()
++            ang = torch.rad2deg(torch.arccos(torch.clamp(A[1, :3] @ up, -1, 1)))
++            print(f"[MIA_UPRIGHT] up axis {k} sign {int(up[k])}, removed tilt {float(ang):.1f} deg")
++            rotate = Transform3d(matrix=T.unsqueeze(0).transpose(-1, -2).to(hips.dtype), device=hips.device)
+     global_transform = norm.compose(rotate)
+     pts = rotate.transform_points(pts)
+     verts = rotate.transform_points(verts)

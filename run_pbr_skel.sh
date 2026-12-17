@@ -29,8 +29,9 @@ stage() { local s=$(date +%s.%N); "${@:2}"; echo "$1 $(echo "$(date +%s.%N) - $s
 echo "== 1. PBR model -> plain 3DGS, up = +Y (same Gaussian order)"
 stage prep ~/MatSpray/venv/bin/python ~/fbody_3dgs/rig_pbr/prep_input.py "$PBR" "$MLP/orbit_cameras_up.txt" "$W"
 mv -f "$W/pbr_input.ply" "$W/$STEM.ply"
+# 2026-12-16: MIA_UPRIGHT=1 = yaw-only canonicalization (Make-It-Animatable/app.py), removes the 13-31 deg body tilt
 echo "== 2. MIA rig + $(basename "$ANIM")"
-stage mia bash -c "~/fbody_3dgs/run_mia.sh '$W/$STEM.ply' --gs --anim '$ANIM' > '$W/mia.log' 2>&1 || true"
+stage mia bash -c "MIA_UPRIGHT=1 ~/fbody_3dgs/run_mia.sh '$W/$STEM.ply' --gs --anim '$ANIM' > '$W/mia.log' 2>&1 || true"
 [ -f "$W/$STEM/$STEM.blend" ] || { echo "MIA failed, see $W/mia.log"; exit 1; }
 echo "== 3. copy to D: with the PBR source .ply beside the .blend"
 cp -n "$W/$STEM"/* "$R/" 2>/dev/null || true

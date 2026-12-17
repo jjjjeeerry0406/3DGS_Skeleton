@@ -40,7 +40,9 @@ stages = {names[k]: round(v, 1) for k, v in secs.items()}
 out = f"{MS}/output/{args.name}"
 ck = sorted(glob.glob(f"{out}/3dgs/chkpnt*.pth"), key=lambda f: int(re.findall(r"(\d+)", os.path.basename(f))[0]))
 gs_start = min(os.path.getmtime(f) for f in glob.glob(f"{out}/3dgs/*") if not f.endswith(".pth") and "eval_render" not in f)
-train_start = marks[[n for n, _ in marks].index("3")][1].timestamp() if "3" in dict(marks) else None
+# 2026-12-17: count back from the log mtime (= run end) so runs crossing midnight give no negative sub-steps
+log_end = os.path.getmtime(args.log or f"{R}/matspray.log")
+train_start = log_end - secs.get("3", 0) - secs.get("4", 0) if "3" in secs else None
 sub = {}
 if train_start and ck:
     gs_end = os.path.getmtime(ck[-1])

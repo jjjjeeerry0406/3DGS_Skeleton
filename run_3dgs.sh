@@ -6,6 +6,7 @@
 # Usage: ~/fbody_3dgs/run_3dgs.sh <id>      e.g. run_3dgs.sh 21286
 #        other captures: SRC=<jpg dir> NAME=<output name> RING_M=1.17 run_3dgs.sh <id>
 #        (RING_M: metric camera-ring radius; grandma 21285/21314 at 1.38 m give 1.18 / 1.16 m)
+# CARVE_ARGS (2026-12-16): extra carve_gs.py options, e.g. "--ratio 0.3 --strict_ratio 0.7" (keeps arms that rembg drops)
 set -eo pipefail
 ID=${1:?usage: run_3dgs.sh <capture id>}
 G=$HOME/fbody_3dgs/gs_grandma
@@ -65,7 +66,7 @@ stage masks_wait wait $MPID
 PLY=$OUT/point_cloud/iteration_30000/point_cloud.ply
 cp $PLY $G/result/${NAME}_scene.ply
 stage carve ~/miniconda3/envs/fastgs/bin/python $G/carve_gs.py --scene $DATA --ply $PLY \
-    --masks $DATA/masks_undist --out $G/result/${NAME}_gs.ply ${RING_M:+--ring_m $RING_M} > "$RUN/carve.log" 2>&1
+    --masks $DATA/masks_undist --out $G/result/${NAME}_gs.ply ${RING_M:+--ring_m $RING_M} $CARVE_ARGS > "$RUN/carve.log" 2>&1
 cat "$RUN/carve.log"
 
 # ---- 5. PSNR (training views, training resolution) + run summary + turntable renders ----

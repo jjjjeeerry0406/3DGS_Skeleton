@@ -24,11 +24,16 @@ p.add_argument("--ply", required=True)
 p.add_argument("--masks", required=True, help="person masks of the undistorted images (<stem>.png)")
 p.add_argument("--out", required=True)
 p.add_argument("--ratio", type=float, default=0.7)
+p.add_argument("--strict_ratio", type=float, default=0,
+               help="(2026-12-16) >0: Gaussians with ratio <= r < strict_ratio are 'weak' (e.g. arms that rembg drops in "
+                    "some views); weak ones in the floor band (feet level) are all dropped (removes the floor)")
+p.add_argument("--floor_frac", type=float, default=0.15, help="floor band = lowest floor_frac of the strong body height")
 p.add_argument("--min_views", type=int, default=6)
 p.add_argument("--min_opacity", type=float, default=0.05)
 p.add_argument("--radius", type=float, default=0.45)
 p.add_argument("--height", type=float, default=1.38, help="rescale to this height (m); 0 = keep")
 p.add_argument("--ring_m", type=float, default=0, help="metric camera-ring radius (m); >0: scale = ring_m / ring radius (overrides --height)")
+p.add_argument("--no_sh_rotate", action="store_true", help="(2026-12-16) old behaviour: leave f_rest_* in the COLMAP frame")
 p.add_argument("--keep_frame", action="store_true", help="write the kept Gaussians in the original COLMAP frame (no rotation/scale)")
 args = p.parse_args()
 
@@ -105,6 +110,14 @@ print(f"ring radius {cam_dist:.3f}; inside {inring.sum()} / {len(P)}")
 med = np.median(P[inring][:, [0, 2]], 0)
 lo, hi = np.percentile(P[inring][:, 1], [0.1, 99.9])
 good = inring & (P[:, 1] > lo) & (P[:, 1] < hi)
+if args.strict_ratio > args.ratio:
+    rk = (inside / np.maximum(seen, 1))[keep]
+    strong = good & (rk >= args.strict_ratio)
+    weak = good & ~strong
+    y0, y1 = np.percentile(P[strong][:, 1], [0.1, 99.9]); band = weak & (P[:, 1] < y0 + args.floor_frac * (y1 - y0))
+    drop = band
+    good &= ~drop
+    print(f"weak (ratio {args.ratio}-{args.strict_ratio}) {weak.sum()}, dropped in floor band {drop.sum()}")
 P = P[good]
 idx = np.flatnonzero(keep)[good]
 if args.keep_frame:
@@ -135,7 +148,16 @@ out["rot_0"] = a0 * b0 - a1 * b1 - a2 * b2 - a3 * b3
 out["rot_1"] = a0 * b1 + a1 * b0 + a2 * b3 - a3 * b2
 out["rot_2"] = a0 * b2 - a1 * b3 + a2 * b0 + a3 * b1
 out["rot_3"] = a0 * b3 + a1 * b2 - a2 * b1 + a3 * b0
-# note: higher-order SH (f_rest_*) are not rotated; Make-It-Animatable only uses the DC color
+# 2026-12-16: rotate higher-order SH (f_rest_*) with the splats too (before this they stayed in the COLMAP frame,
+# so view-dependent color in the carved model / Unreal export was off by the carve rotation, 120-162 deg)
+nrest = sum(n.startswith("f_rest_") for n in out.dtype.names)
+if nrest and not args.no_sh_rotate:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from shrot import rotate_f_rest  # noqa: E402
+    F = rotate_f_rest(np.stack([out["f_rest_%d" % j] for j in range(nrest)], 1).astype(np.float64), Rw)
+    for j in range(nrest):
+        out["f_rest_%d" % j] = F[:, j]
+    print(f"rotated SH bands 1-3 ({nrest} coefficients) with the carve rotation")
 PlyData([PlyElement.describe(out, "vertex")]).write(args.out)
 np.savetxt(os.path.join(os.path.dirname(args.out), "align_R_scale.txt"), np.vstack([Rw, [scale, 0, 0]]))
 print("wrote", args.out)
