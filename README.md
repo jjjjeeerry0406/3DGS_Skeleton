@@ -2,6 +2,8 @@
 
 以多視角照片重建人物 3D Gaussian Splatting（3DGS）模型，用 [Make-It-Animatable](https://github.com/jasongzy/Make-It-Animatable)（MIA）自動產生 Mixamo 骨架與每個 Gaussian 的蒙皮權重，最後在 Unreal Engine 5.7 中讓 3DGS 模型隨骨架做動作。
 
+**進度簡報（PDF，144 頁，2026-12-18 版）：[docs/fbody_3dgs_progress.pdf](docs/fbody_3dgs_progress.pdf)**
+
 ## Unreal Viewer
 
 Unreal 端使用的是 **[UE_PBR_VIEWER](https://github.com/jjjjeeerry0406/UE_PBR_VIEWER)**（GaussianSplatting 外掛，UE 5.7，`ms_3dgs_pbr` 專案）的修改版本，本專案新增的功能已推送到該 repo：
@@ -328,6 +330,7 @@ Unreal Sequencer 編輯動作
 | `ue_rec/` | Unreal 測試專案的自動錄影腳本（`rec_*_tpl.py`，每次只開一個人）與影片合成（`make_*_video.py`） |
 | `ue_fade_test/` | 測試專案外掛的關節淡化第二版修改（`fade_v2.patch`，正式專案未套用） |
 | `docs/video/` | 所有成果影片（見「影片總覽」） |
+| `docs/fbody_3dgs_progress.pdf` | 開發進度簡報 PDF（含工作紀錄與問題紀錄） |
 
 大型資料（照片、PLY、.blend、FBX）不在版控中；成果影片放在 `docs/video/`。
 
