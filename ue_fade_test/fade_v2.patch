@@ -1,0 +1,200 @@
+--- a/Private/Skinning/GaussianSplatSkinComponent.cpp
++++ b/Private/Skinning/GaussianSplatSkinComponent.cpp
+@@ -261,6 +261,7 @@
+ 	UploadTarget.Reset();
+ 	bHasUploaded = false;
+ 	LastPoseHash = 0;
++	BuildWeightVariants(Skin);
+ 	bBound = true;
+ 	Status = FString::Printf(TEXT("Bound: %d splats, %d/%d bones (missing: %s), joint fit %.2f cm, splat fit %.3f cm"),
+ 		N, JointSrc.Num(), NumSkinBones, Missing.Num() ? *FString::Join(Missing, TEXT(", ")) : TEXT("none"), JointErr, Skin->AssetFitError);
+@@ -268,6 +269,65 @@
+ 	return true;
+ }
+ 
++void UGaussianSplatSkinComponent::BuildWeightVariants(const UGaussianSplatSkinAsset* Skin)
++{
++	const int32 NB = Skin->BoneNames.Num();
++	const int32 N = Skin->SplatBoneWeights.Num() / 4;
++	// body part per bone from its name: 1 arm (Arm / ForeArm / Hand / fingers), 2 leg (UpLeg / Leg / Foot / Toe), 0 torso / head / shoulder
++	TArray<uint8> Part; Part.Init(0, NB);
++	TArray<TArray<int32>> Children; Children.SetNum(NB);
++	for (int32 B = 0; B < NB; ++B)
++	{
++		const FString& Name = Skin->BoneNames[B];
++		if (Name.Contains(TEXT("Hand")) || Name.Contains(TEXT("Arm"))) Part[B] = 1;
++		else if (Name.Contains(TEXT("Leg")) || Name.Contains(TEXT("Foot")) || Name.Contains(TEXT("Toe"))) Part[B] = 2;
++		const int32 P = Skin->BoneParents.IsValidIndex(B) ? Skin->BoneParents[B] : INDEX_NONE;
++		if (P >= 0 && P < NB) Children[P].Add(B);
++	}
++	CleanWeights = Skin->SplatBoneWeights;
++	ForeignRaw.Init(0, N);
++	ForeignClean.Init(0, N);
++	const uint8* Idx = Skin->SplatBoneIndices.GetData();
++	auto Foreign = [&](const float* W, int32 I) -> uint8
++	{
++		int32 Dom = 0;
++		for (int32 K = 1; K < 4; ++K) if (W[K] > W[Dom]) Dom = K;
++		const int32 D = Idx[I * 4 + Dom];
++		if (D >= NB) return 0;
++		const int32 DP = Skin->BoneParents.IsValidIndex(D) ? Skin->BoneParents[D] : INDEX_NONE;
++		uint8 Mask = 0;
++		for (int32 K = 0; K < 4; ++K)
++		{
++			const int32 B = Idx[I * 4 + K];
++			if (W[K] <= 0.f || B >= NB) continue;
++			if (B != D && B != DP && !Children[D].Contains(B)) Mask |= uint8(1 << K);
++		}
++		return Mask;
++	};
++	int32 Cleaned = 0;
++	for (int32 I = 0; I < N; ++I)
++	{
++		const float* W = Skin->SplatBoneWeights.GetData() + I * 4;
++		ForeignRaw[I] = Foreign(W, I);
++		float* C = CleanWeights.GetData() + I * 4;
++		int32 Dom = 0;
++		for (int32 K = 1; K < 4; ++K) if (C[K] > C[Dom]) Dom = K;
++		const int32 D = Idx[I * 4 + Dom];
++		const uint8 DPart = D < NB ? Part[D] : 0;
++		bool bChanged = false;
++		float Sum = 0.f;
++		for (int32 K = 0; K < 4; ++K)
++		{
++			const int32 B = Idx[I * 4 + K];
++			if (DPart != 0 && B < NB && Part[B] != 0 && Part[B] != DPart && C[K] > 0.f) { C[K] = 0.f; bChanged = true; }
++			Sum += C[K];
++		}
++		if (bChanged && Sum > 0.f) { for (int32 K = 0; K < 4; ++K) C[K] /= Sum; ++Cleaned; }
++		ForeignClean[I] = Foreign(C, I);
++	}
++	UE_LOG(LogTemp, Log, TEXT("GaussianSplatSkin %s: limb weight clean changed %d of %d splats"), *GetPathName(), Cleaned, N);
++}
++
+ void UGaussianSplatSkinComponent::RestoreRestPose()
+ {
+ 	if (!bHasUploaded || !UploadTarget.IsValid() || RestPacked.Num() == 0)
+@@ -378,7 +438,12 @@
+ 		Rot.SetOrigin(FVector::ZeroVector);
+ 		BoneQ[B] = FQuat4f(FQuat(Rot).GetNormalized());
+ 	}
+-	const uint32 PoseHash = FCrc::MemCrc32(BoneM.GetData(), BoneM.Num() * sizeof(FMatrix44f));
++	// Fade of splats whose bones disagree (see bFadeStretchedSplats); part of the hash so toggling it re-uploads.
++	const bool bFade = bFadeStretchedSplats && FadeWidthCm > 0.f;
++	const float AssetToCm = (float)AssetToSkel.GetMaximumAxisScale();
++	const float InvFadeSq = bFade ? FMath::Square(AssetToCm / FadeWidthCm) : 0.f;   // (spread_asset * AssetToCm / W)^2
++	const float FadeKey[5] = { bFade ? 1.f : 0.f, FadeWidthCm, bFadeForeignOnly ? 1.f : 0.f, bFadeHardCut ? 1.f : 0.f, bCleanLimbWeights ? 1.f : 0.f };
++	const uint32 PoseHash = FCrc::MemCrc32(FadeKey, sizeof(FadeKey), FCrc::MemCrc32(BoneM.GetData(), BoneM.Num() * sizeof(FMatrix44f)));
+ 	const bool bNewTarget = RenderData != UploadTarget;
+ 	if (!bNewTarget && bHasUploaded && PoseHash == LastPoseHash && RenderData->GetDeformVersion() != 0)
+ 	{
+@@ -390,7 +455,11 @@
+ 	Data->SetNumUninitialized(N * GaussianSplattingConstants::PackedSplatStride);
+ 	uint32* Out = reinterpret_cast<uint32*>(Data->GetData());
+ 	const uint8* Indices = Skin->SplatBoneIndices.GetData();
+-	const float* Weights = Skin->SplatBoneWeights.GetData();
++	const bool bClean = bCleanLimbWeights && CleanWeights.Num() == Skin->SplatBoneWeights.Num();
++	const float* Weights = bClean ? CleanWeights.GetData() : Skin->SplatBoneWeights.GetData();
++	const uint8* ForeignMask = (bClean ? ForeignClean : ForeignRaw).Num() == N ? (bClean ? ForeignClean : ForeignRaw).GetData() : nullptr;
++	const bool bForeignOnly = bFadeForeignOnly && ForeignMask != nullptr;
++	const bool bCut = bFadeHardCut;
+ 	const bool bRotate = bRotateSplats;
+ 	const bool bNormals = RestNormals.Num() == N;
+ 	TArray<FVector3f> NormalsPly;
+@@ -413,13 +482,16 @@
+ 			const float* W = Weights + I * 4;
+ 			const FQuat4f& Q0 = BoneQ[FMath::Min<int32>(Idx[0], NumBones - 1)];
+ 			FVector3f P(0.f);
++			FVector3f Pk[4];
+ 			FQuat4f Q(0.f, 0.f, 0.f, 0.f);
+ 			for (int32 K = 0; K < 4; ++K)
+ 			{
+ 				const float Wk = W[K];
+ 				const int32 Bk = Idx[K];
++				Pk[K] = FVector3f(0.f);
+ 				if (Wk <= 0.f || Bk >= NumBones) continue;
+-				P += FVector3f(BoneM[Bk].TransformPosition(RestPositions[I])) * Wk;
++				Pk[K] = FVector3f(BoneM[Bk].TransformPosition(RestPositions[I]));
++				P += Pk[K] * Wk;
+ 				const FQuat4f& Qk = BoneQ[Bk];
+ 				const float Sign = (Qk | Q0) < 0.f ? -1.f : 1.f;
+ 				Q.X += Qk.X * Wk * Sign; Q.Y += Qk.Y * Wk * Sign; Q.Z += Qk.Z * Wk * Sign; Q.W += Qk.W * Wk * Sign;
+@@ -429,6 +501,24 @@
+ 			Dst[1] = *reinterpret_cast<const uint32*>(&P.X);
+ 			Dst[2] = *reinterpret_cast<const uint32*>(&P.Y);
+ 			Dst[3] = *reinterpret_cast<const uint32*>(&P.Z);
++			if (bFade)
++			{
++				float Spread = 0.f;
++				for (int32 K = 0; K < 4; ++K)
++				{
++					if (W[K] <= 0.f || Idx[K] >= NumBones) continue;
++					if (bForeignOnly && !(ForeignMask[I] & (1 << K))) continue;
++					Spread += W[K] * FVector3f::Distance(Pk[K], P);
++				}
++				if (Spread > 0.f)
++				{
++					float F = FMath::Exp(-Spread * Spread * InvFadeSq);
++					if (bCut) F = F < 0.5f ? 0.f : 1.f;
++					const uint32 A = Dst[0] >> 24;
++					const uint32 NewA = (uint32)FMath::Clamp(FMath::RoundToInt((float)A * F), 0, 255);
++					Dst[0] = (Dst[0] & 0x00FFFFFFu) | (NewA << 24);
++				}
++			}
+ 			const bool bHasQ = Q.SizeSquared() > UE_SMALL_NUMBER;
+ 			if (bHasQ)
+ 			{
+--- a/Public/Skinning/GaussianSplatSkinComponent.h
++++ b/Public/Skinning/GaussianSplatSkinComponent.h
+@@ -49,6 +49,38 @@
+ 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gaussian Splat Skin")
+ 	bool bRotateSplats = true;
+ 
++	/**
++	 * Fade splats whose bones disagree about where they should be (2026-12-17).
++	 * Spread = sum_k w_k * |bone_k(p) - blended(p)|. In the armpit / crotch / arm-against-torso the weights mix two body
++	 * parts, linear blending parks those splats in the air between them and they show as dark blobs and streaks.
++	 * Opacity is multiplied by exp(-(spread / FadeWidthCm)^2). Zero in the rest pose, so the rest look is unchanged.
++	 */
++	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gaussian Splat Skin")
++	bool bFadeStretchedSplats = true;
++
++	/** Spread (cm, skeleton space) at which opacity drops to 1/e. Smaller = fades more. */
++	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gaussian Splat Skin", meta = (ClampMin = "0.1", UIMin = "0.5", UIMax = "20"))
++	float FadeWidthCm = 2.5f;
++
++	/**
++	 * Only count spread from bones that are NOT the splat's dominant bone, its parent or its children (2026-12-17 v2).
++	 * Hips + thigh (parent/child) is real skin stretched over the hip: fading it opened holes on the outer thigh.
++	 * Arm <- torso / thigh <- other thigh weights are the armpit / crotch webbing that should fade.
++	 */
++	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gaussian Splat Skin")
++	bool bFadeForeignOnly = true;
++
++	/** Hide a splat once its fade factor is below 0.5 instead of making it half transparent (half-faded splats were the dots under the arm). */
++	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gaussian Splat Skin")
++	bool bFadeHardCut = true;
++
++	/**
++	 * Drop weights an arm bone puts on a leg-dominated splat and vice versa (hands hanging at the thigh in the capture),
++	 * renormalise. Done once at bind time from the bone names; the skin asset is not changed.
++	 */
++	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gaussian Splat Skin")
++	bool bCleanLimbWeights = true;
++
+ 	/** Place the splat component so the rest pose sits on the skeleton. */
+ 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gaussian Splat Skin")
+ 	bool bAlignSplatsToSkeleton = true;
+@@ -99,6 +131,12 @@
+ 	FMatrix AssetToSkel = FMatrix::Identity;
+ 	FMatrix SkelToAsset = FMatrix::Identity;
+ 
++	/** Per splat: limb-cleaned weights (4 each) and, for raw / cleaned weights, a bit per slot k = bone k is foreign. */
++	void BuildWeightVariants(const UGaussianSplatSkinAsset* Skin);
++	TArray<float> CleanWeights;
++	TArray<uint8> ForeignRaw;
++	TArray<uint8> ForeignClean;
++
+ 	TSharedPtr<FGaussianSplatRenderData> UploadTarget;
+ 	uint32 LastPoseHash = 0;
+ 	uint32 LastUploadedVersion = MAX_uint32;

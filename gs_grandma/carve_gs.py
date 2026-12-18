@@ -81,6 +81,7 @@ def _num_key(r):  # "17.jpg" -> 17; "17_r90.jpg" (rotated photo) sorts by its le
 
 
 # per-camera roll / pitch w.r.t. the rig's up direction
+os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)   # 2026-12-18: new TAG dirs do not exist yet (p1217 runs died here)
 with open(os.path.join(os.path.dirname(args.out), "camera_tilt.csv"), "w", newline="") as fp:
     wr = csv.writer(fp)
     wr.writerow(["name", "roll_deg", "pitch_deg"])

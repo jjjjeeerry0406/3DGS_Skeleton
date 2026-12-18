@@ -219,6 +219,75 @@ python pbr_fix/sh2pbr.py <SH 匯出資料夾> <PBR 匯出資料夾> <SH 原始 p
 - `pbr_grandma/tools/hull_filter_pbr.py`：PBR 雜點的事後過濾（多視角遮罩外殼），會讓 PSNR 下降，目前不採用，僅留作比較。
 - `mia_work/`：當日的建模串接腳本（`chain_pbr_1217.sh` 等），路徑依本機環境。
 
+## 2026-12-17～18 更新：關節突出、PBR 雜點來源、擷取姿勢
+
+### 關節彎曲時的高斯突出（`joint_eval/`）
+
+用 ashin SH 骨架檔把 21 個關節各沿 4 個方向每 5° 彎一次，計算「長軸 2σ 端點離所有骨頭膠囊超過 2 cm、且比靜止多突出 1 cm 以上」的高斯（`joint_all.py`、`joint_onset.py`、`joint_onset_natural.py`）。
+
+- 截短（`--joint_clamp 2.0`）已解決膝、踝、肘的屈曲：彎到 150° 都沒有突出。
+- 剩下的突出從 15–30° 開始：鎖骨聳肩 15–20°、肩外舉（腋下）20–25°、髖外張（胯下）15–30°、手腕 20–25°。
+- 根本原因：剩餘突出 94% 是線性混合蒙皮（LBS）把「同時掛在兩個部位」的高斯拉到兩者中間；82% 位在擷取時相貼的腋下、胯下。改權重（只留相鄰骨、銳化、平滑、DQS、切小高斯）都無法兼顧撕裂（`joint_cause.py`、`joint_fix*.py`）。
+
+![各關節彎到幾度開始突出（上半身）](docs/img/joint_onset_upper.jpg)
+![各關節彎到幾度開始突出（下半身）](docs/img/joint_onset_lower.jpg)
+
+**Unreal 淡化測試**（只在測試專案，正式專案未改；`ue_fade_test/fade_v2.patch`）：依「各骨頭把高斯帶到的位置與混合位置的差距」淡化不透明度。第一版造成大腿外側破洞與腋下殘點；第二版先清掉手↔腳的跨肢權重、只計算外來部位、硬切，破洞與殘點消失，突出 206 → 約 180。影片：[第一版](docs/video/fade_v1_compare.mp4)、[第二版三段對照](docs/video/fade_v2_compare.mp4)。
+
+### 擷取姿勢：手臂、腿要張開（`joint_eval/joint_onset_people.py`）
+
+四個人的 SH 骨架檔用同一套測試：
+
+| | 阿信 | 鳳小岳 | 蔡瑞雪 | 小孩 |
+|---|---|---|---|---|
+| 擷取姿勢 | 手臂貼身 | 手臂張開約 25°、雙腳分開 | 手臂微張、寬褲 | T-pose、洋裝 |
+| 手臂↔軀幹混合權重 | 9.8% | 1.7% | 6.4% | 3.0% |
+| 全部關節突出峰值合計 | 279 | 190 | 115 | 74 |
+
+小孩（T-pose）的肩膀往四個方向彎到 150° 都沒有突出。Unreal 播放 8 個 Mixamo 測試動作（無淡化）：阿信每個動作腰側、腋下有黑色碎點，鳳小岳、蔡瑞雪幾乎乾淨，小孩放下手臂時肩膀與洋裝拉絲。**建議拍攝時手臂張開約 45°（A-pose）、雙腳與肩同寬**，不要讓手臂、大腿貼著身體。
+
+![四人同關節同角度對照](docs/img/joint_people_cmp.jpg)
+![四人全動作實測](docs/img/allmo_4people.jpg)
+
+影片：[四人全動作實測](docs/video/allmo_sh_4people.mp4)（錄影腳本 `ue_rec/rec_allmo_tpl.py`、`ue_rec/run_allmo.sh`）
+
+### PBR 雜點來源（`pbr_grandma/tools/floater_trace.py`）
+
+把 GVM 去背遮罩轉到 MatSpray 的訓練視角，逐顆追蹤鳳小岳 PBR 模型的雜點：最終 8.8 萬顆雜點中 97% 落在「訓練透明度不透明、但 GVM 判定為背景」的像素（腳下地板、背景設備、邊緣背景帶）。COLMAP 初始點雲的背景點在訓練中就被刪掉，材質階段也沒有新增雜點。改用 GVM＋`--matte_only` 的訓練輸入後，背景比例 13.9% → 0.0%。
+
+![舊／新訓練輸入](docs/img/rgba_input_ba_feng.jpg)
+
+- `gs_grandma/carve_gs.py`：寫 `camera_tilt.csv` 前先建立輸出資料夾（12/17 用新 TAG 重建時三個模型都因此失敗）。
+- `mia_work/chain_pbr_1218.sh`：鳳小岳、蔡瑞雪、小孩的 PBR 重建（GVM＋`--matte_only`，TAG p1218），完成後自動用 `ue_rec/run_pbr1218_rec.sh` 錄新舊對照。
+
+## 影片總覽（`docs/video/`）
+
+| 影片 | 長度 | 內容 |
+|---|---|---|
+| [ue_skin_demo.mp4](docs/video/ue_skin_demo.mp4) | 34 秒 | 阿嬤 21314 骨架檔在 Unreal Sequencer 跳舞 |
+| [ue_skin_ashin_child.mp4](docs/video/ue_skin_ashin_child.mp4) | 24 秒 | ashin、child 同場播放 |
+| [ue_add_animations.mp4](docs/video/ue_add_animations.mp4) | 67 秒 | 動作另外匯入（Add Animations）操作 |
+| [ue_metahuman_anims.mp4](docs/video/ue_metahuman_anims.mp4) | 82 秒 | MetaHuman 骨架動作操作 |
+| [ashin_metahuman_anims.mp4](docs/video/ashin_metahuman_anims.mp4) | 40 秒 | ashin 播放 MetaHuman 動作結果 |
+| [mixamo_vs_metahuman.mp4](docs/video/mixamo_vs_metahuman.mp4) | 28 秒 | Mixamo 與 MetaHuman 動作對照 |
+| [gs_21314_dance_spin_preview.mp4](docs/video/gs_21314_dance_spin_preview.mp4) | 9 秒 | 21314 骨架檔 Blender 預覽 |
+| [mesh_anim_21285_dance.mp4](docs/video/mesh_anim_21285_dance.mp4)、[run](docs/video/mesh_anim_21285_run.mp4) | 4／1 秒 | 21285 網格綁骨動作 |
+| [mesh_anim_21314_dance.mp4](docs/video/mesh_anim_21314_dance.mp4)、[run](docs/video/mesh_anim_21314_run.mp4) | 4／1 秒 | 21314 網格綁骨動作 |
+| [pbr_relit_21285_run.mp4](docs/video/pbr_relit_21285_run.mp4)、[envmap6](docs/video/pbr_relit_21285_envmap6.mp4)、[envmap12](docs/video/pbr_relit_21285_envmap12.mp4) | 各 3 秒 | 21285 PBR 骨架模型逐幀重打光 |
+| [leg_lift_artifact.mp4](docs/video/leg_lift_artifact.mp4) | 16 秒 | 抬腿時高斯被甩出（修正前） |
+| [leg_lift_fix_compare.mp4](docs/video/leg_lift_fix_compare.mp4) | 15 秒 | 抬腿修正前後（ashin） |
+| [leg_lift_fix_grandma_child.mp4](docs/video/leg_lift_fix_grandma_child.mp4) | 15 秒 | 抬腿修正前後（阿嬤、child） |
+| [skirt_fix_compare.mp4](docs/video/skirt_fix_compare.mp4) | 15 秒 | 裙擺撕裂修正前後 |
+| [pbr_fix_compare.mp4](docs/video/pbr_fix_compare.mp4) | 23 秒 | PBR 糊與破洞修正前後 |
+| [pbr_light_check.mp4](docs/video/pbr_light_check.mp4) | 12 秒 | PBR 打光檢查 |
+| [light_orbit_ashin.mp4](docs/video/light_orbit_ashin.mp4)、[child](docs/video/light_orbit_child.mp4)、[g21285](docs/video/light_orbit_g21285.mp4) | 各 12 秒 | 光源繞一圈：SH／SH＋PBR／PBR |
+| [sbfeng_sh_anim.mp4](docs/video/sbfeng_sh_anim.mp4) | 8 秒 | 蔡瑞雪、鳳小岳 SH 骨架檔動作 |
+| [motion_feng.mp4](docs/video/motion_feng.mp4)、[motion_snowbaby.mp4](docs/video/motion_snowbaby.mp4) | 各 26 秒 | 鳳小岳、蔡瑞雪跑步＋跳舞（正面全身） |
+| [motion_feng_leftalign.mp4](docs/video/motion_feng_leftalign.mp4)、[motion_snowbaby_leftalign.mp4](docs/video/motion_snowbaby_leftalign.mp4) | 各 26 秒 | 同上，畫面靠左版本 |
+| [fade_v1_compare.mp4](docs/video/fade_v1_compare.mp4) | 24 秒 | 關節淡化第一版前後（Unreal 測試專案） |
+| [fade_v2_compare.mp4](docs/video/fade_v2_compare.mp4) | 13 秒 | 淡化：修正前／第一版／第二版 |
+| [allmo_sh_4people.mp4](docs/video/allmo_sh_4people.mp4) | 32 秒 | 四人 SH 骨架檔 8 個動作實測（擷取姿勢對照） |
+
 ## 流程
 
 ```
@@ -255,8 +324,12 @@ Unreal Sequencer 編輯動作
 | `skel_psnr/` | 骨架模型 PSNR：對齊（`align_skel.py`）與放回場景（`compose.py`），入口 `run_skel_psnr.sh` |
 | `report/` | 簡報用的圖表、相機分析、Blender 渲染腳本 |
 | `anims/` | Mixamo 動作掃描與縮圖（動作 FBX 本身不附） |
+| `joint_eval/` | 關節彎曲突出測試、根本原因分析、淡化離線模擬、四人擷取姿勢對照 |
+| `ue_rec/` | Unreal 測試專案的自動錄影腳本（`rec_*_tpl.py`，每次只開一個人）與影片合成（`make_*_video.py`） |
+| `ue_fade_test/` | 測試專案外掛的關節淡化第二版修改（`fade_v2.patch`，正式專案未套用） |
+| `docs/video/` | 所有成果影片（見「影片總覽」） |
 
-大型資料（照片、PLY、.blend、FBX、影片）不在版控中。
+大型資料（照片、PLY、.blend、FBX）不在版控中；成果影片放在 `docs/video/`。
 
 ## 環境
 
