@@ -289,6 +289,9 @@ python pbr_fix/sh2pbr.py <SH 匯出資料夾> <PBR 匯出資料夾> <SH 原始 p
 | [fade_v1_compare.mp4](docs/video/fade_v1_compare.mp4) | 24 秒 | 關節淡化第一版前後（Unreal 測試專案） |
 | [fade_v2_compare.mp4](docs/video/fade_v2_compare.mp4) | 13 秒 | 淡化：修正前／第一版／第二版 |
 | [allmo_sh_4people.mp4](docs/video/allmo_sh_4people.mp4) | 32 秒 | 四人 SH 骨架檔 8 個動作實測（擷取姿勢對照） |
+| [pbr1218_feng.mp4](docs/video/pbr1218_feng.mp4) | 12 秒 | 鳳小岳 PBR 骨架檔舊版 vs 2026-12-18 重建（GVM 遮罩＋--matte_only），Unreal 相機繞一圈 |
+| [pbr1218_snowbaby.mp4](docs/video/pbr1218_snowbaby.mp4) | 12 秒 | 蔡瑞雪 PBR 骨架檔舊版 vs 2026-12-18 重建（GVM 遮罩＋--matte_only），Unreal 相機繞一圈 |
+| [pbr1218_child.mp4](docs/video/pbr1218_child.mp4) | 12 秒 | 小孩 PBR 骨架檔舊版 vs 2026-12-18 重建（GVM 遮罩＋--matte_only），Unreal 相機繞一圈 |
 
 ## 流程
 
