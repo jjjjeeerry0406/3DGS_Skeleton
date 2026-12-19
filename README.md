@@ -292,6 +292,17 @@ python pbr_fix/sh2pbr.py <SH 匯出資料夾> <PBR 匯出資料夾> <SH 原始 p
 | [pbr1218_feng.mp4](docs/video/pbr1218_feng.mp4) | 12 秒 | 鳳小岳 PBR 骨架檔舊版 vs 2026-12-18 重建（GVM 遮罩＋--matte_only），Unreal 相機繞一圈 |
 | [pbr1218_snowbaby.mp4](docs/video/pbr1218_snowbaby.mp4) | 12 秒 | 蔡瑞雪 PBR 骨架檔舊版 vs 2026-12-18 重建（GVM 遮罩＋--matte_only），Unreal 相機繞一圈 |
 | [pbr1218_child.mp4](docs/video/pbr1218_child.mp4) | 12 秒 | 小孩 PBR 骨架檔舊版 vs 2026-12-18 重建（GVM 遮罩＋--matte_only），Unreal 相機繞一圈 |
+| [contmo_ashin_PBR.mp4](docs/video/contmo_ashin_PBR.mp4) | 32 秒 | 阿信 PBR 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_ashin_SH.mp4](docs/video/contmo_ashin_SH.mp4) | 32 秒 | 阿信 SH 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_child_PBR.mp4](docs/video/contmo_child_PBR.mp4) | 32 秒 | 小孩 PBR 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_child_SH.mp4](docs/video/contmo_child_SH.mp4) | 32 秒 | 小孩 SH 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_feng_PBR.mp4](docs/video/contmo_feng_PBR.mp4) | 32 秒 | 鳳小岳 PBR 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_feng_SH.mp4](docs/video/contmo_feng_SH.mp4) | 32 秒 | 鳳小岳 SH 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_g21285_PBR.mp4](docs/video/contmo_g21285_PBR.mp4) | 32 秒 | 阿嬤 21285 PBR 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_g21285_SH.mp4](docs/video/contmo_g21285_SH.mp4) | 32 秒 | 阿嬤 21285 SH 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_g21314_SH.mp4](docs/video/contmo_g21314_SH.mp4) | 32 秒 | 阿嬤 21314 SH 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_snowbaby_PBR.mp4](docs/video/contmo_snowbaby_PBR.mp4) | 32 秒 | 蔡瑞雪 PBR 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
+| [contmo_snowbaby_SH.mp4](docs/video/contmo_snowbaby_SH.mp4) | 32 秒 | 蔡瑞雪 SH 骨架檔連續播放 8 個動作（手勢→跳舞轉身→格鬥→地板→待機→踢腿→跑步→走路轉身），Unreal 相機繞一圈 |
 
 ## 流程
 
